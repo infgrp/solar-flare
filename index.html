@@ -1,0 +1,913 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>태양 플레어</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root { --ink: #fff1e6; --dim: #c2a596; --gold: #ffc94a; --blue: #7cc4ff; --hot: #ff7a3d;
+          --panel: rgba(18, 6, 4, .62); --line: rgba(255, 150, 90, .22); }
+  html, body { margin: 0; height: 100%; background: #000; color: var(--ink); font-family: "Noto Sans KR", system-ui, sans-serif; overflow: hidden; }
+  canvas#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; backdrop-filter: blur(8px); }
+  .hud { position: fixed; left: 20px; top: 18px; max-width: 420px; padding: 16px 18px; line-height: 1.55; font-size: 13.5px; transition: opacity .4s; }
+  .hud.hide { opacity: 0; pointer-events: none; }
+  .hud .x { position: absolute; right: 10px; top: 10px; width: 26px; height: 26px; border-radius: 50%;
+    border: 1px solid var(--line); background: rgba(255,255,255,.06); color: var(--ink); cursor: pointer; font-size: 14px; line-height: 1; }
+  #showhud { position: fixed; left: 20px; top: 18px; padding: 8px 14px; cursor: pointer; font: 600 13px "Noto Sans KR", sans-serif;
+    color: var(--ink); opacity: 0; pointer-events: none; transition: opacity .4s; }
+  #showhud.vis { opacity: 1; pointer-events: auto; }
+  .eyebrow { font-size: 11px; letter-spacing: .18em; color: var(--dim); }
+  h1 { margin: 4px 0 8px; font-size: 22px; font-weight: 800;
+    background: linear-gradient(90deg, #7cc4ff, #fff3c4, #ff7a3d); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hud p { margin: 6px 0; }
+  .f { font-family: "Cambria Math", "Times New Roman", serif; font-style: italic; color: var(--gold); white-space: nowrap; }
+  .b { color: var(--blue); }
+  .stat { position: fixed; right: 20px; top: 18px; width: 260px; padding: 14px 16px; font-size: 13px; }
+  .stat .phase { font-weight: 800; font-size: 15px; color: var(--gold); margin-bottom: 8px; min-height: 22px; }
+  .row { display: flex; justify-content: space-between; margin: 3px 0; color: var(--dim); }
+  .row b { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,.08); overflow: hidden; margin: 2px 0 8px; }
+  .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #7cc4ff, #fff3c4, #ff4d2d); }
+  .ctl { position: fixed; left: 20px; bottom: 18px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    max-width: calc(100% - 40px); padding: 10px 12px; font-size: 13px; }
+  .ctl button, .ctl select { font: inherit; color: var(--ink); background: rgba(255,255,255,.06); border: 1px solid var(--line);
+    border-radius: 9px; padding: 6px 11px; cursor: pointer; }
+  .ctl select { background: #2a120a; }
+  .ctl button.on { background: linear-gradient(135deg, rgba(124,196,255,.3), rgba(255,122,61,.32)); border-color: rgba(255,255,255,.45); }
+  .ctl label { display: flex; gap: 6px; align-items: center; color: var(--dim); }
+  .ctl input[type=range] { width: 96px; accent-color: #ff7a3d; }
+  .sep { width: 1px; height: 22px; background: var(--line); }
+  #flash { position: fixed; inset: 0; background: radial-gradient(circle at 50% 45%, #fff 0%, rgba(220,235,255,.85) 30%, rgba(160,200,255,0) 75%);
+    opacity: 0; pointer-events: none; mix-blend-mode: screen; }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; color: var(--dim); letter-spacing: .2em; text-align: center; }
+  @media (max-width: 760px) {
+    .hud { left: 10px; right: 10px; max-width: none; font-size: 12px; padding: 12px; }
+    .hud .more { display: none; }
+    .stat { right: 10px; top: auto; bottom: 130px; width: 210px; font-size: 12px; }
+    .ctl { left: 10px; bottom: 10px; max-width: calc(100% - 20px); }
+  }
+</style>
+</head>
+<body>
+<div id="loading">자기장을 계산하는 중…</div>
+<canvas id="c"></canvas>
+<div id="flash"></div>
+
+<button id="showhud" class="panel" title="설명 보기 (H)">ⓘ 설명 보기</button>
+<div class="hud panel" id="hud">
+  <button class="x" id="closehud" title="설명 숨기기 (H)">✕</button>
+  <div class="eyebrow">MAGNETIC RECONNECTION · SOLAR FLARE · CORONAL RAIN</div>
+  <h1>자기 재결합과 태양 플레어</h1>
+  <p>두 흑점 사이에 꼬인 <b class="b">자속 밧줄</b>이 떠 있습니다. 흑점이 서로 엇갈려 움직이며 밧줄은 점점 더 꼬이고 에너지가 쌓입니다.
+     자기장은 흑점·밧줄·덮개 아치의 전류에서 <b>비오–사바르 법칙</b>
+     <span class="f">B(x) = (μ₀/4π) Σ I ∫ dl × r / |r|³</span>으로 매 프레임 GPU가 계산합니다.</p>
+  <p class="more">꼬임이 임계점(약 1.25바퀴, 꼬임 불안정)을 넘으면 밧줄이 튀어 오르고, 그 아래에서 반대 방향 자기력선이 맞닿아 끊어졌다 다시 이어집니다(<b>자기 재결합</b>).
+     섬광과 함께 뜨거운 플라즈마가 새로 이어진 고리를 타고 쏟아지고, 밧줄은 우주로 날아갑니다(코로나 질량 방출).</p>
+  <p class="more">입자는 자기력선을 따라 흐르고 <span class="f">dv<sub>∥</sub>/dt = g·B̂</span>로 중력을 받으며, 식으면 붉은 <b>코로나 비</b>가 되어 고리의 두 다리로 떨어집니다.
+     흔들림은 컬 노이즈(발산 없는 난류)입니다. 화면 1칸 ≈ 5,000 km.</p>
+</div>
+
+<div class="stat panel">
+  <div class="phase" id="phase">—</div>
+  <div class="row"><span>밧줄 꼬임</span><b id="twist">—</b></div>
+  <div class="row"><span>쌓인 자기 에너지</span><b id="energy">—</b></div>
+  <div class="bar"><i id="ebar"></i></div>
+  <div class="row"><span>밧줄 높이</span><b id="height">—</b></div>
+  <div class="row"><span>플라즈마 입자</span><b id="npart">—</b></div>
+  <div class="row"><span>계산</span><b id="mode">—</b></div>
+  <div class="row"><span>시각</span><b id="clock">—</b></div>
+</div>
+
+<div class="ctl panel">
+  <button id="breset">처음부터</button>
+  <button id="bblow">바로 폭발</button>
+  <div class="sep"></div>
+  <button id="blines" class="on">자기력선</button>
+  <button id="bplay" class="on">재생</button>
+  <label>속도 <input id="speed" type="range" min="0.25" max="2" step="0.05" value="1"></label>
+  <label>입자 <select id="count"></select></label>
+  <button id="bhud" class="on" title="설명 보이기·숨기기 (H)">설명 숨기기</button>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/babylonjs@8.56.2/babylon.js"></script>
+<script>
+"use strict";
+const Q = new URLSearchParams(location.search);
+const $ = id => document.getElementById(id);
+const TAU = Math.PI * 2;
+
+/* ═════════════ 공통 상수 ═════════════ */
+const GRID = { min: [-48, -1, -34], max: [48, 60, 34] };
+const MAX_SEG = 256;
+const LOOP = 46;                 // 한 바퀴(초)
+const T_BLOW = 20;               // 재결합 시각
+const SPOT_Z = 7, DIP_D = 9, DIP_R = 6.5, DIP_I = 34;
+const ROPE_L = 14, ROPE_A = 1.6;
+
+/* ═════════════ 시간표: 전류원의 세기와 모양 ═════════════ */
+function state(t) {
+  const s = { t };
+  const build = Math.min(1, t / T_BLOW);
+  const after = Math.max(0, t - T_BLOW);
+  s.shear = 3.2 * build * build * (3 - 2 * build) - (after > 0 ? Math.min(1, after / 8) * 0.6 : 0);
+  s.Iax = after > 0 ? 0.35 + 1.95 * Math.exp(-after / 1.6) : 0.5 + 1.8 * Math.pow(build, 1.3);
+  s.Ih = 1.0;
+  s.H = after > 0 ? Math.min(140, 9 + 5.5 * after * after) : 7 + 2 * build;
+  s.dHdt = after > 0 && s.H < 140 ? 11 * after : 0.1;
+  s.Ipf = after > 0 ? Math.min(1, after / 2.5) * Math.exp(-Math.max(0, after - 14) / 6) : 0;
+  s.flare = after > 0 ? Math.exp(-after / 5.5) * Math.min(1, after / 0.25) : 0;
+  s.eject = after > 0 && after < 6 ? Math.exp(-after / 2) : 0;
+  s.xH = Math.min(18, 3 + (s.H - 9) * 0.3);
+  // 다시 생기는 밧줄 (끝 무렵)
+  s.regrow = t > LOOP - 8 ? (t - (LOOP - 8)) / 8 : 0;
+  if (s.regrow > 0) { s.H = 7; s.Iax = 0.5 * s.regrow; s.dHdt = 0; }
+  s.ropeOn = after > 0 && s.H > 60 && s.regrow === 0 ? 0 : 1;
+  const twistK = 0.55;
+  s.twist = twistK * s.Iax / s.Ih;
+  s.energy = (s.Iax * s.Iax * 0.18 + s.shear * 0.2) * (s.ropeOn ? 1 : 0.3);
+  return s;
+}
+
+/* ═════════════ 전류원 → 선분 (x0,y0,z0,I, x1,y1,z1,0) ═════════════ */
+const SEG = new Float32Array(MAX_SEG * 8);
+let nSeg = 0;
+function addSeg(a, b, I) {
+  if (nSeg >= MAX_SEG) return;
+  const o = nSeg * 8;
+  SEG[o] = a[0]; SEG[o + 1] = a[1]; SEG[o + 2] = a[2]; SEG[o + 3] = I;
+  SEG[o + 4] = b[0]; SEG[o + 5] = b[1]; SEG[o + 6] = b[2]; SEG[o + 7] = 0;
+  nSeg++;
+}
+function ring(c, r, I, n) {
+  for (let k = 0; k < n; k++) {
+    const a0 = TAU * k / n, a1 = TAU * (k + 1) / n;
+    addSeg([c[0] + r * Math.cos(a0), c[1], c[2] + r * Math.sin(a0)], [c[0] + r * Math.cos(a1), c[1], c[2] + r * Math.sin(a1)], I);
+  }
+}
+const ropeAxis = (s, H) => [-ROPE_L * Math.cos(s), H * Math.sin(s), 0];
+function buildSources(st) {
+  nSeg = 0;
+  // 두 흑점: 표면 아래 전류 고리 (자기 쌍극자). 엇갈림(shear)으로 x 방향으로 서로 비껴 간다
+  // 극성 반전선 아래 세로 전류 고리 = 수평 자기 쌍극자 → 한쪽 흑점에서 나와 반대쪽으로 들어가는 아치.
+  // 고리를 y 축으로 돌리면(엇갈림) 아치가 반전선에 비스듬해진다
+  const th = st.shear * 0.16, ux = Math.cos(th), uz = -Math.sin(th);
+  for (let k = 0; k < 28; k++) {
+    const a0 = TAU * k / 28, a1 = TAU * (k + 1) / 28;
+    const P0 = [DIP_R * Math.cos(a0) * ux, -DIP_D + DIP_R * Math.sin(a0), DIP_R * Math.cos(a0) * uz];
+    const P1 = [DIP_R * Math.cos(a1) * ux, -DIP_D + DIP_R * Math.sin(a1), DIP_R * Math.cos(a1) * uz];
+    addSeg(P0, P1, DIP_I);
+  }
+  // 덮개 아치: 깊은 곳의 직선 전류 (밧줄을 눌러 둔다)
+  for (let k = 0; k < 6; k++) addSeg([-45 + 15 * k, -9, 0], [-45 + 15 * (k + 1), -9, 0], 5.5);
+  // 플레어 뒤 고리: 얕은 곳의 직선 전류
+  if (st.Ipf > 0.01) for (let k = 0; k < 4; k++) addSeg([-16 + 8 * k, -1.6, 0], [-16 + 8 * (k + 1), -1.6, 0], 3.2 * st.Ipf);
+  if (!st.ropeOn) return;
+  // 자속 밧줄: 축 전류 (아치) + 나선 전류 (축 방향 자기장)
+  const S0 = -0.12, S1 = Math.PI + 0.12, NA = 24, turns = 7, NH = turns * 12;
+  let prev = ropeAxis(S0, st.H);
+  for (let k = 1; k <= NA; k++) { const p = ropeAxis(S0 + (S1 - S0) * k / NA, st.H); addSeg(prev, p, st.Iax * 1.6); prev = p; }
+  addSeg(prev, [ROPE_L * 1.05, -4, 0], st.Iax * 1.6); addSeg([ROPE_L * 1.05, -4, 0], [-ROPE_L * 1.05, -4, 0], st.Iax * 1.6);
+  addSeg([-ROPE_L * 1.05, -4, 0], ropeAxis(S0, st.H), st.Iax * 1.6);
+  let hp = null;
+  for (let k = 0; k <= NH; k++) {
+    const s = S0 + (S1 - S0) * k / NH, a = ropeAxis(s, st.H);
+    const tx = ROPE_L * Math.sin(s), ty = st.H * Math.cos(s), tl = Math.hypot(tx, ty);
+    const nx = -ty / tl, ny = tx / tl, ph = TAU * turns * k / NH;
+    const p = [a[0] + ROPE_A * Math.cos(ph) * nx, a[1] + ROPE_A * Math.cos(ph) * ny, ROPE_A * Math.sin(ph)];
+    if (hp) addSeg(hp, p, st.Ih * 2.2);
+    hp = p;
+  }
+}
+
+/* 흑점 위치: 쌍극자 축(돌아간 z 방향) 위에서 B_y 가 가장 큰 곳과 가장 작은 곳 */
+function findSpots(st) {
+  const th = st.shear * 0.16, dx = Math.sin(th), dz = Math.cos(th), B = [0, 0, 0];
+  let best = -1e9, worst = 1e9, sp = 0, sn = 0;
+  for (let k = -60; k <= 60; k++) {
+    const u = k * 0.3; segB(u * dx, 0.2, u * dz, B);
+    if (B[1] > best) { best = B[1]; sp = u; }
+    if (B[1] < worst) { worst = B[1]; sn = u; }
+  }
+  st.spotP = [sp * dx, 0, sp * dz]; st.spotN = [sn * dx, 0, sn * dz];
+}
+
+/* 유한 선분의 비오–사바르 (정확한 식) */
+function segB(px, py, pz, out) {
+  let bx = 0, by = 0, bz = 0;
+  for (let k = 0; k < nSeg; k++) {
+    const o = k * 8;
+    const r1x = px - SEG[o], r1y = py - SEG[o + 1], r1z = pz - SEG[o + 2];
+    const r2x = px - SEG[o + 4], r2y = py - SEG[o + 5], r2z = pz - SEG[o + 6];
+    const l1 = Math.sqrt(r1x * r1x + r1y * r1y + r1z * r1z), l2 = Math.sqrt(r2x * r2x + r2y * r2y + r2z * r2z);
+    const den = l1 * l2 * (l1 * l2 + r1x * r2x + r1y * r2y + r1z * r2z) + 0.25;
+    const f = SEG[o + 3] * (l1 + l2) / den;
+    bx += (r1y * r2z - r1z * r2y) * f; by += (r1z * r2x - r1x * r2z) * f; bz += (r1x * r2y - r1y * r2x) * f;
+  }
+  out[0] = bx; out[1] = by; out[2] = bz;
+}
+
+/* ═════════════ 자기력선 추적 (CPU, 정확한 비오–사바르) ═════════════ */
+const LINE_SEEDS = [];
+{
+  for (let k = 0; k < 30; k++) { const a = TAU * k / 30, r = k % 2 ? 1.4 : 3.0; LINE_SEEDS.push({ p: [r * Math.cos(a), 0.3, r * Math.sin(a)], kind: "spot" }); }
+  for (let k = 0; k < 12; k++) LINE_SEEDS.push({ p: [-30 + 60 * k / 11, 0.3, -15], kind: "arc" });
+  for (let k = 0; k < 16; k++) { const a = TAU * k / 16, r = ROPE_A * (k % 2 ? 0.5 : 0.95); LINE_SEEDS.push({ p: [-ROPE_L + r * Math.cos(a), 0.35, r * Math.sin(a)], kind: "rope" }); }
+  for (let k = 0; k < 14; k++) LINE_SEEDS.push({ p: [-13 + 26 * k / 13, 0.3, -2.2 - (k % 3) * 0.9], kind: "pf" });
+}
+const LINES = LINE_SEEDS.map(() => ({ pts: [], kind: "" }));
+const Bt = [0, 0, 0], Bt2 = [0, 0, 0];
+function traceLine(i, st) {
+  const seed = LINE_SEEDS[i], L = LINES[i];
+  L.kind = seed.kind; L.pts.length = 0;
+  if (seed.kind === "pf" && st.Ipf < 0.05) return;
+  if (seed.kind === "rope" && !st.ropeOn) return;
+  let [x, y, z] = seed.p;
+  if (seed.kind === "spot") { x += st.spotP[0]; z += st.spotP[2]; }
+  segB(x, y, z, Bt);
+  const dir = Bt[1] >= 0 ? 1 : -1, h = 0.55;
+  for (let k = 0; k < 340; k++) {
+    L.pts.push(x, y, z, Math.hypot(Bt[0], Bt[1], Bt[2]));
+    segB(x, y, z, Bt);
+    let m = Math.hypot(Bt[0], Bt[1], Bt[2]) || 1;
+    const mx = x + dir * h * 0.5 * Bt[0] / m, my = y + dir * h * 0.5 * Bt[1] / m, mz = z + dir * h * 0.5 * Bt[2] / m;
+    segB(mx, my, mz, Bt2);
+    m = Math.hypot(Bt2[0], Bt2[1], Bt2[2]) || 1;
+    x += dir * h * Bt2[0] / m; y += dir * h * Bt2[1] / m; z += dir * h * Bt2[2] / m;
+    if (y < 0 || Math.abs(x) > 70 || y > 90 || Math.abs(z) > 50) break;
+  }
+}
+
+/* ═════════════ 엔진 (WebGPU 우선, 안 되면 WebGL + CPU) ═════════════ */
+const canvas = $("c");
+let engine, GPU = false;
+async function makeEngine() {
+  if (!Q.has("webgl") && navigator.gpu) {
+    try {
+      const ad = await navigator.gpu.requestAdapter();
+      if (ad) {
+        const e = new BABYLON.WebGPUEngine(canvas, { antialias: true, adaptToDeviceRatio: true });
+        await e.initAsync();
+        GPU = true; return e;
+      }
+    } catch (err) { console.warn("WebGPU 실패, WebGL 로", err); }
+  }
+  return new BABYLON.Engine(canvas, true, { antialias: true, preserveDrawingBuffer: true });
+}
+
+/* ═════════════ WGSL: 비오–사바르 격자 ═════════════ */
+const WGSL_COMMON = `
+struct Grid { gmin: vec4<f32>, gdim: vec4<f32>, misc: vec4<f32> };
+`;
+const WGSL_BFIELD = WGSL_COMMON + `
+@group(0) @binding(0) var<storage, read> segs: array<vec4<f32>>;
+@group(0) @binding(1) var<storage, read_write> field: array<vec4<f32>>;
+@group(0) @binding(2) var<uniform> G: Grid;
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+  let nx = u32(G.gdim.x); let ny = u32(G.gdim.y); let nz = u32(G.gdim.z);
+  let i = id.x;
+  if (i >= nx * ny * nz) { return; }
+  let ix = i % nx; let iy = (i / nx) % ny; let iz = i / (nx * ny);
+  let p = G.gmin.xyz + vec3<f32>(f32(ix), f32(iy), f32(iz)) * G.gdim.w;
+  var B = vec3<f32>(0.0);
+  let n = u32(G.misc.x);
+  for (var k = 0u; k < n; k = k + 1u) {
+    let a = segs[2u * k]; let b = segs[2u * k + 1u];
+    let r1 = p - a.xyz; let r2 = p - b.xyz;
+    let l1 = length(r1); let l2 = length(r2);
+    let den = l1 * l2 * (l1 * l2 + dot(r1, r2)) + 0.25;
+    B = B + cross(r1, r2) * (a.w * (l1 + l2) / den);
+  }
+  field[i] = vec4<f32>(B, length(B));
+}`;
+
+/* ═════════════ WGSL: 플라즈마 입자 ═════════════ */
+const WGSL_PARTICLES = WGSL_COMMON + `
+struct Particle { p: vec4<f32>, v: vec4<f32> };
+struct Sim { a: vec4<f32>, b: vec4<f32>, c: vec4<f32>, d: vec4<f32>, e: vec4<f32>, f: vec4<f32> };
+@group(0) @binding(0) var<storage, read_write> parts: array<Particle>;
+@group(0) @binding(1) var<storage, read> field: array<vec4<f32>>;
+@group(0) @binding(2) var<uniform> G: Grid;
+@group(0) @binding(3) var<uniform> S: Sim;
+// S.a: dt, time, seed, flare      S.b: xPoint.xyz, eject
+// S.c: ropeL, ropeH, dHdt, ropeA  S.d: spot+ xyz, ropeOn
+// S.e: spot- xyz, count           S.f: turb, gravity, cooling, ropeLoad
+
+fn pcg(v: u32) -> u32 { let s = v * 747796405u + 2891336453u; let w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return (w >> 22u) ^ w; }
+var<private> rs: u32;
+fn rnd() -> f32 { rs = pcg(rs); return f32(rs) / 4294967295.0; }
+fn rball() -> vec3<f32> {
+  let u = rnd() * 2.0 - 1.0; let a = rnd() * 6.2831853; let r = pow(rnd(), 0.3333);
+  let k = sqrt(1.0 - u * u);
+  return vec3<f32>(k * cos(a), u, k * sin(a)) * r;
+}
+fn sampleB(pos: vec3<f32>) -> vec4<f32> {
+  let nx = i32(G.gdim.x); let ny = i32(G.gdim.y); let nz = i32(G.gdim.z);
+  let g = (pos - G.gmin.xyz) / G.gdim.w;
+  if (g.x < 0.0 || g.y < 0.0 || g.z < 0.0 || g.x > f32(nx - 1) || g.y > f32(ny - 1) || g.z > f32(nz - 1)) { return vec4<f32>(0.0, 0.0, 0.0, -1.0); }
+  let i0 = vec3<i32>(floor(g)); let i1 = min(i0 + vec3<i32>(1), vec3<i32>(nx - 1, ny - 1, nz - 1));
+  let f = g - vec3<f32>(i0);
+  let sxy = nx * ny;
+  let c000 = field[i0.x + nx * i0.y + sxy * i0.z].xyz; let c100 = field[i1.x + nx * i0.y + sxy * i0.z].xyz;
+  let c010 = field[i0.x + nx * i1.y + sxy * i0.z].xyz; let c110 = field[i1.x + nx * i1.y + sxy * i0.z].xyz;
+  let c001 = field[i0.x + nx * i0.y + sxy * i1.z].xyz; let c101 = field[i1.x + nx * i0.y + sxy * i1.z].xyz;
+  let c011 = field[i0.x + nx * i1.y + sxy * i1.z].xyz; let c111 = field[i1.x + nx * i1.y + sxy * i1.z].xyz;
+  let b = mix(mix(mix(c000, c100, f.x), mix(c010, c110, f.x), f.y), mix(mix(c001, c101, f.x), mix(c011, c111, f.x), f.y), f.z);
+  return vec4<f32>(b, length(b));
+}
+fn h3(p: vec3<f32>) -> f32 { let q = fract(p * 0.3183099 + vec3<f32>(0.1, 0.2, 0.3)) * 17.0; return fract(q.x * q.y * q.z * (q.x + q.y + q.z)); }
+fn vn(p: vec3<f32>) -> f32 {
+  let i = floor(p); var f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(h3(i), h3(i + vec3<f32>(1.0, 0.0, 0.0)), f.x), mix(h3(i + vec3<f32>(0.0, 1.0, 0.0)), h3(i + vec3<f32>(1.0, 1.0, 0.0)), f.x), f.y),
+             mix(mix(h3(i + vec3<f32>(0.0, 0.0, 1.0)), h3(i + vec3<f32>(1.0, 0.0, 1.0)), f.x), mix(h3(i + vec3<f32>(0.0, 1.0, 1.0)), h3(i + vec3<f32>(1.0, 1.0, 1.0)), f.x), f.y), f.z);
+}
+fn psi(p: vec3<f32>) -> vec3<f32> { return vec3<f32>(vn(p), vn(p + vec3<f32>(31.4, 7.1, 2.9)), vn(p + vec3<f32>(5.2, 47.3, 13.7))); }
+// 컬 노이즈: v = ∇ × ψ (발산이 0인 난류)
+fn curl(p: vec3<f32>) -> vec3<f32> {
+  let e = 0.3;
+  let dx = vec3<f32>(e, 0.0, 0.0); let dy = vec3<f32>(0.0, e, 0.0); let dz = vec3<f32>(0.0, 0.0, e);
+  let px0 = psi(p - dx); let px1 = psi(p + dx);
+  let py0 = psi(p - dy); let py1 = psi(p + dy);
+  let pz0 = psi(p - dz); let pz1 = psi(p + dz);
+  return vec3<f32>((py1.z - py0.z) - (pz1.y - pz0.y), (pz1.x - pz0.x) - (px1.z - px0.z), (px1.y - px0.y) - (py1.x - py0.x)) / (2.0 * e);
+}
+
+fn spawn(pp: ptr<function, Particle>) {
+  let flare = S.a.w; let eject = S.b.w; let ropeLoad = S.f.w * S.d.w;
+  let r = rnd();
+  var pos: vec3<f32>; var vpar = 0.0; var kind = 0.0; var temp = 0.3; var life = 4.0;
+  if (r < flare * 0.3) {                          // 재결합 지점: 하얗게 달아오른 플라즈마가 양쪽으로 튄다
+    pos = S.b.xyz + rball() * vec3<f32>(5.0, 1.4, 1.6);
+    vpar = select(-1.0, 1.0, rnd() < 0.5) * (14.0 + 28.0 * rnd());
+    temp = 0.8 + 0.6 * rnd(); life = 2.5 + 4.0 * rnd();
+  } else if (r < flare * 0.3 + eject * 0.15) {    // 코로나 질량 방출
+    let s = 0.35 + 2.45 * rnd();
+    let a = vec3<f32>(-S.c.x * cos(s), S.c.y * sin(s), 0.0);
+    pos = a + rball() * S.c.w * 2.2;
+    vpar = 12.0 + 22.0 * rnd(); kind = 2.0; temp = 0.45 + 0.3 * rnd(); life = 5.0 + 6.0 * rnd();
+  } else if (r < flare * 0.3 + eject * 0.15 + ropeLoad) {   // 밧줄에 실린 차가운 플라즈마 (필라멘트)
+    let s = 0.25 + 2.65 * rnd();
+    let a = vec3<f32>(-S.c.x * cos(s), S.c.y * sin(s), 0.0);
+    pos = a + rball() * S.c.w * 0.9;
+    vpar = (rnd() - 0.5) * 2.0; kind = 1.0; temp = 0.12 + 0.15 * rnd(); life = 6.0 + 8.0 * rnd();
+  } else {                                        // 흑점 둘레의 발자국에서 증발해 오르는 플라즈마
+    let neg = rnd() < 0.5;
+    let c = select(S.d.xyz, S.e.xyz, neg);
+    let a = rnd() * 6.2831853; let rr = 3.2 * sqrt(rnd());
+    pos = vec3<f32>(c.x + rr * cos(a), 0.25, c.z + rr * sin(a));
+    let B = sampleB(pos);
+    let up = select(-1.0, 1.0, B.y >= 0.0);
+    vpar = up * (6.0 + 8.0 * rnd()) * (1.0 + flare * 1.5);
+    temp = 0.3 + 0.3 * rnd() + flare * 0.5; life = 3.0 + 6.0 * rnd();
+  }
+  (*pp).p = vec4<f32>(pos, life);
+  (*pp).v = vec4<f32>(vpar, kind, rnd(), temp);
+}
+
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+  let i = id.x;
+  if (i >= u32(S.e.w)) { return; }
+  rs = pcg(i ^ pcg(u32(S.a.z)));
+  var P = parts[i];
+  let dt = S.a.x; let t = S.a.y;
+  if (P.p.w <= 0.0) { spawn(&P); parts[i] = P; return; }
+  var pos = P.p.xyz; var vpar = P.v.x; let kind = P.v.y; var temp = P.v.w;
+  if (kind > 1.5) {                                // 분출물: 바깥으로 날아간다
+    let c = vec3<f32>(0.0, S.c.y * 0.45, 0.0);
+    let d = normalize(pos - c + vec3<f32>(0.0, 2.0, 0.0));
+    pos = pos + (d * vpar + vec3<f32>(0.0, S.c.z * 0.6, 0.0)) * dt + curl(pos * 0.12 + vec3<f32>(t * 0.1)) * 1.5 * dt;
+    vpar = vpar * (1.0 - 0.04 * dt);
+    temp = temp - temp * 0.12 * dt;
+  } else {
+    let Bs = sampleB(pos);
+    if (Bs.w < 0.0) { P.p.w = -1.0; parts[i] = P; return; }
+    let bh = Bs.xyz / max(Bs.w, 1e-5);
+    // 자기력선 방향 중력: 차가울수록 크게 (뜨거운 플라즈마는 압력으로 버틴다)
+    let g = -S.f.y * bh.y * max(1.0 - smoothstep(0.12, 0.45, temp), 0.04);
+    vpar = vpar + g * dt;
+    vpar = vpar * (1.0 - 0.12 * dt);
+    let turb = S.f.x * (0.35 + temp);
+    pos = pos + bh * vpar * dt + curl(pos * 0.16 + vec3<f32>(0.0, t * 0.07, t * 0.05)) * turb * dt;
+    // 밧줄이 오르면 얼어붙은 플라즈마도 함께 끌려 오른다 (채찍)
+    let s = atan2(max(pos.y, 0.0) / max(S.c.y, 1.0), -pos.x / S.c.x);
+    let ax = vec3<f32>(-S.c.x * cos(s), S.c.y * sin(s), 0.0);
+    let dd = distance(pos, ax);
+    let w = exp(-dd * dd / (2.0 * pow(S.c.w * 2.2, 2.0))) * S.d.w;
+    pos = pos + vec3<f32>(-cos(s) * 0.1, sin(s), 0.0) * S.c.z * w * dt;
+    temp = temp - temp * S.f.z * (0.6 + 0.6 * temp) * dt;
+  }
+  P.p = vec4<f32>(pos, P.p.w - dt);
+  P.v = vec4<f32>(vpar, kind, P.v.z, temp);
+  if (pos.y < -0.3 || abs(pos.x) > 120.0 || pos.y > 160.0 || abs(pos.z) > 90.0) { P.p.w = -1.0; }
+  parts[i] = P;
+}`;
+
+/* ═════════════ 입자·자기력선을 그리는 셰이더 (GLSL, 가산 혼합 HDR) ═════════════ */
+BABYLON.Effect.ShadersStore.plasmaVertexShader = `
+precision highp float;
+attribute vec3 position;
+attribute vec4 pdata;
+attribute vec4 pdata2;
+uniform mat4 view;
+uniform mat4 projection;
+uniform float pSize;
+uniform float flare;
+uniform float time;
+uniform float alphaK;
+varying vec2 vC;
+varying vec3 vCol;
+vec3 heat(float t) {
+  vec3 c = mix(vec3(0.35, 0.02, 0.0), vec3(1.1, 0.2, 0.02), smoothstep(0.0, 0.3, t));
+  c = mix(c, vec3(1.5, 0.85, 0.3), smoothstep(0.3, 0.7, t));
+  c = mix(c, vec3(1.7, 1.8, 2.2), smoothstep(0.7, 1.25, t));
+  return c;
+}
+void main() {
+  float life = pdata.w, kind = pdata2.y, temp = pdata2.w;
+  vec3 col; float sz;
+  if (kind > 2.5) {          // 자기력선 빛줄기
+    float pulse = 0.55 + 0.45 * sin(pdata2.z * 1.7 - time * 3.0);
+    col = mix(vec3(0.25, 0.6, 1.9), vec3(2.2, 2.4, 3.0), pdata2.x) * temp * pulse * 2.6;
+    sz = max(pSize, 0.11) * 1.1;
+  } else {
+    col = heat(temp) * smoothstep(0.0, 0.6, life) * alphaK;
+    if (kind > 0.5 && kind < 1.5) col *= 1.25;
+    sz = pSize * (0.7 + 0.6 * min(temp, 1.5));
+  }
+  vec4 vp = view * vec4(pdata.xyz, 1.0);
+  vp.xy += position.xy * sz * step(0.0, life);
+  gl_Position = projection * vp;
+  vC = position.xy; vCol = col;
+}`;
+BABYLON.Effect.ShadersStore.plasmaFragmentShader = `
+precision highp float;
+varying vec2 vC;
+varying vec3 vCol;
+void main() {
+  float a = exp(-dot(vC, vC) * 3.2) * 0.55;
+  gl_FragColor = vec4(vCol * a, a);
+}`;
+
+/* 대류층: 쌀알 무늬, 흑점, 플레어 리본 */
+BABYLON.Effect.ShadersStore.sunVertexShader = `
+precision highp float;
+attribute vec3 position; attribute vec3 normal;
+uniform mat4 world;
+uniform mat4 worldViewProjection;
+varying vec3 vW; varying vec3 vN;
+void main() { vec4 w = world * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(world) * normal); gl_Position = worldViewProjection * vec4(position, 1.0); }`;
+BABYLON.Effect.ShadersStore.sunFragmentShader = `
+precision highp float;
+varying vec3 vW; varying vec3 vN;
+uniform vec3 camPos;
+uniform vec3 spotP;
+uniform vec3 spotN;
+uniform float time;
+uniform float flare;
+uniform float ribbon;
+uniform float ropeL;
+vec2 h2(vec2 p) { p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))); return fract(sin(p) * 43758.5453); }
+vec2 voro(vec2 x, float t) {
+  vec2 n = floor(x), f = fract(x); float d1 = 8.0, d2 = 8.0;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec2 g = vec2(float(i), float(j)), o = h2(n + g);
+    o = 0.5 + 0.5 * sin(t + 6.2831 * o);
+    float d = length(g + o - f);
+    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+  }
+  return vec2(d1, d2);
+}
+float spot(vec2 p, vec3 c) {
+  float d = length(p - c.xz);
+  return d;
+}
+void main() {
+  vec2 p = vW.xz;
+  vec2 warp = vec2(sin(p.y * 0.31 + time * 0.2) + sin(p.x * 0.17 - time * 0.13), cos(p.x * 0.27 - time * 0.17) + sin(p.y * 0.21 + time * 0.11)) * 0.9;
+  vec2 v1 = voro((p + warp) * 0.42, time * 0.3);
+  vec2 v2 = voro(p * 0.09 + 3.0 + warp * 0.05, time * 0.08);
+  vec2 v3 = voro((p - warp) * 1.3 + 7.0, time * 0.6);
+  float gran = smoothstep(0.02, 0.45, v1.y - v1.x);
+  float cell = pow(1.0 - v1.x, 2.0) * (0.75 + 0.25 * v3.x);
+  float sup = smoothstep(0.0, 0.2, v2.y - v2.x);
+  float bright = fract(sin(dot(floor((p + warp) * 0.42), vec2(12.9, 78.2))) * 43758.5);
+  vec3 lane = vec3(0.012, 0.0, 0.0);
+  vec3 hot = mix(vec3(0.22, 0.012, 0.0), vec3(0.95, 0.17, 0.02), cell * (0.55 + 0.45 * bright));
+  vec3 col = mix(lane, hot, gran) * mix(0.25, 1.0, sup);
+  // 흑점: 어두운 본그림자 + 바퀴살 반그림자
+  for (int k = 0; k < 2; k++) {
+    vec3 c = k == 0 ? spotP : spotN;
+    vec2 q = p - c.xz; float d = length(q);
+    float ang = atan(q.y, q.x);
+    float pen = 1.0 - smoothstep(2.8, 4.6, d);
+    float fil = 0.6 + 0.4 * sin(ang * 46.0 + sin(ang * 7.0) * 3.0);
+    col = mix(col, vec3(0.32, 0.05, 0.01) * fil, pen * 0.85);
+    col = mix(col, vec3(0.015, 0.0, 0.0), 1.0 - smoothstep(1.4, 2.6, d));
+    col += vec3(1.0, 0.4, 0.1) * exp(-pow((d - 5.5) / 2.0, 2.0)) * 0.12;   // 쌀알 사이 밝은 띠 (플라주)
+  }
+  // 플레어 리본: 극성 반전선 양쪽으로 벌어지는 두 줄
+  float along = 1.0 - smoothstep(ropeL * 0.7, ropeL * 1.05, abs(p.x));
+  float rb = exp(-pow((abs(p.y) - ribbon) / 0.55, 2.0)) * along * (0.6 + 0.4 * gran);
+  col += vec3(3.0, 2.6, 2.2) * rb * flare * 1.6;
+  vec3 V = normalize(camPos - vW);
+  float mu = max(dot(normalize(vN), V), 0.0);
+  col *= 0.45 + 0.55 * pow(mu, 0.4);
+  col += vec3(0.9, 0.25, 0.05) * pow(1.0 - mu, 6.0) * 0.6;   // 가장자리 붉은 테
+  gl_FragColor = vec4(col, 1.0);
+}`;
+BABYLON.Effect.ShadersStore.skyVertexShader = `
+precision highp float;
+attribute vec3 position;
+uniform mat4 worldViewProjection;
+varying vec3 vD;
+void main() { vD = position; gl_Position = worldViewProjection * vec4(position, 1.0); }`;
+BABYLON.Effect.ShadersStore.skyFragmentShader = `
+precision highp float;
+varying vec3 vD;
+uniform float flare;
+float h(vec3 p) { p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+void main() {
+  vec3 d = normalize(vD);
+  vec3 q = d * 260.0, c = floor(q), f = fract(q) - 0.5;
+  float s = h(c);
+  float star = s > 0.992 ? exp(-dot(f, f) * 40.0) * (s - 0.992) * 120.0 : 0.0;
+  float horizon = exp(-max(d.y, 0.0) * 9.0);
+  vec3 col = vec3(star) * 0.6 + vec3(0.5, 0.1, 0.02) * pow(horizon, 3.0) * 0.12 + vec3(0.55, 0.65, 1.0) * flare * pow(horizon, 2.0) * 0.12;
+  gl_FragColor = vec4(col, 1.0);
+}`;
+
+/* ═════════════ 장면 만들기 ═════════════ */
+let scene, cam, pipe, plasmaMat, plasmaMesh, lineMesh, lineVB, LINEBUF, sunMat, skyMat;
+let NPART = 0, partBuf = null, gridBuf = null, segBuf = null, gridUbo = null, simUbo = null, csB = null, csP = null;
+let gdim = null, NC = 0;
+let cpu = null;   // WebGL 대체 경로 상태
+const MAX_LINE_PTS = 60000;
+
+function gridDims(spacing) {
+  const nx = Math.floor((GRID.max[0] - GRID.min[0]) / spacing) + 1, ny = Math.floor((GRID.max[1] - GRID.min[1]) / spacing) + 1, nz = Math.floor((GRID.max[2] - GRID.min[2]) / spacing) + 1;
+  return [nx, ny, nz, spacing];
+}
+
+function makeQuad(name) {
+  const m = new BABYLON.Mesh(name, scene);
+  const vd = new BABYLON.VertexData();
+  vd.positions = [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]; vd.indices = [0, 1, 2, 0, 2, 3];
+  vd.applyToMesh(m);
+  m.alwaysSelectAsActiveMesh = true; m.isPickable = false;
+  return m;
+}
+function plasmaMaterial(name) {
+  const m = new BABYLON.ShaderMaterial(name, scene, { vertex: "plasma", fragment: "plasma" }, {
+    attributes: ["position", "pdata", "pdata2"], uniforms: ["view", "projection", "pSize", "flare", "time", "alphaK"], needAlphaBlending: true });
+  m.alphaMode = BABYLON.Engine.ALPHA_ONEONE; m.disableDepthWrite = true; m.backFaceCulling = false;
+  m.setFloat("pSize", 0.13); m.setFloat("alphaK", 1);
+  return m;
+}
+
+async function buildScene() {
+  scene = new BABYLON.Scene(engine);
+  scene.clearColor = new BABYLON.Color4(0, 0, 0, 1);
+  cam = new BABYLON.ArcRotateCamera("cam", -1.95, 1.33, 64, new BABYLON.Vector3(0, 12, 0), scene);
+  cam.attachControl(canvas, true);
+  cam.lowerRadiusLimit = 25; cam.upperRadiusLimit = 220; cam.wheelDeltaPercentage = 0.02;
+  cam.upperBetaLimit = 1.5; cam.minZ = 0.5; cam.maxZ = 5000; cam.fov = 0.8;
+  cam.useAutoRotationBehavior = true;
+  cam.autoRotationBehavior.idleRotationSpeed = 0.035; cam.autoRotationBehavior.idleRotationWaitTime = 5000;
+
+  const sky = BABYLON.MeshBuilder.CreateSphere("sky", { diameter: 4000, segments: 24, sideOrientation: BABYLON.Mesh.BACKSIDE }, scene);
+  skyMat = new BABYLON.ShaderMaterial("skyM", scene, { vertex: "sky", fragment: "sky" }, { attributes: ["position"], uniforms: ["worldViewProjection", "flare"] });
+  skyMat.backFaceCulling = false; sky.material = skyMat; sky.infiniteDistance = true;
+
+  const R = 3000;
+  const sun = BABYLON.MeshBuilder.CreateSphere("sun", { diameter: 2 * R, segments: 256 }, scene);
+  sun.position.y = -R;
+  sunMat = new BABYLON.ShaderMaterial("sunM", scene, { vertex: "sun", fragment: "sun" }, {
+    attributes: ["position", "normal"], uniforms: ["world", "worldViewProjection", "camPos", "spotP", "spotN", "time", "flare", "ribbon", "ropeL"] });
+  sun.material = sunMat;
+
+  // 자기력선 빛줄기 (CPU 에서 추적한 점들)
+  LINEBUF = new Float32Array(MAX_LINE_PTS * 8);
+  lineMesh = makeQuad("lines");
+  lineVB = new BABYLON.Buffer(engine, LINEBUF, true, 8, false, true);
+  lineMesh.setVerticesBuffer(lineVB.createVertexBuffer("pdata", 0, 4));
+  lineMesh.setVerticesBuffer(lineVB.createVertexBuffer("pdata2", 4, 4));
+  lineMesh.material = plasmaMaterial("lineM");
+  lineMesh.forcedInstanceCount = 0;
+
+  plasmaMesh = makeQuad("plasma");
+  plasmaMat = plasmaMaterial("plasmaM");
+  plasmaMesh.material = plasmaMat;
+
+  pipe = new BABYLON.DefaultRenderingPipeline("pipe", true, scene, [cam]);
+  pipe.bloomEnabled = true; pipe.bloomThreshold = 0.8; pipe.bloomWeight = 0.6; pipe.bloomKernel = 72; pipe.bloomScale = 0.5;
+  pipe.fxaaEnabled = true;
+  pipe.imageProcessingEnabled = true;
+  pipe.imageProcessing.toneMappingEnabled = true;
+  pipe.imageProcessing.toneMappingType = BABYLON.ImageProcessingConfiguration.TONEMAPPING_ACES;
+  pipe.imageProcessing.exposure = 1.0; pipe.imageProcessing.contrast = 1.2;
+  pipe.imageProcessing.vignetteEnabled = true; pipe.imageProcessing.vignetteWeight = 2.0;
+  pipe.imageProcessing.vignetteColor = new BABYLON.Color4(0, 0, 0, 0);
+
+  if (GPU) await setupGPU(); else setupCPU();
+}
+
+/* ─── WebGPU 경로 ─── */
+async function setupGPU() {
+  gdim = gridDims(+(Q.get("grid") || 1.0));
+  NC = gdim[0] * gdim[1] * gdim[2];
+  const F = BABYLON.Constants;
+  segBuf = new BABYLON.StorageBuffer(engine, MAX_SEG * 32, F.BUFFER_CREATIONFLAG_READWRITE);
+  gridBuf = new BABYLON.StorageBuffer(engine, NC * 16, F.BUFFER_CREATIONFLAG_READWRITE);
+  gridUbo = new BABYLON.UniformBuffer(engine, undefined, undefined, "G");
+  gridUbo.addUniform("gmin", 4); gridUbo.addUniform("gdim", 4); gridUbo.addUniform("misc", 4);
+  gridUbo.create();
+  simUbo = new BABYLON.UniformBuffer(engine, undefined, undefined, "S");
+  for (const k of ["a", "b", "c", "d", "e", "f"]) simUbo.addUniform(k, 4);
+  simUbo.create();
+  csB = new BABYLON.ComputeShader("bfield", engine, { computeSource: WGSL_BFIELD }, {
+    bindingsMapping: { segs: { group: 0, binding: 0 }, field: { group: 0, binding: 1 }, G: { group: 0, binding: 2 } } });
+  csB.setStorageBuffer("segs", segBuf); csB.setStorageBuffer("field", gridBuf); csB.setUniformBuffer("G", gridUbo);
+  csP = new BABYLON.ComputeShader("plasma", engine, { computeSource: WGSL_PARTICLES }, {
+    bindingsMapping: { parts: { group: 0, binding: 0 }, field: { group: 0, binding: 1 }, G: { group: 0, binding: 2 }, S: { group: 0, binding: 3 } } });
+  csP.setStorageBuffer("field", gridBuf); csP.setUniformBuffer("G", gridUbo); csP.setUniformBuffer("S", simUbo);
+  setParticleCount(+(Q.get("n") || $("count").value));
+}
+function setParticleCount(n) {
+  NPART = n;
+  if (GPU) {
+    if (partBuf) partBuf.dispose();
+    const F = BABYLON.Constants;
+    partBuf = new BABYLON.StorageBuffer(engine, n * 32, F.BUFFER_CREATIONFLAG_VERTEX | F.BUFFER_CREATIONFLAG_READWRITE);
+    plasmaMesh.setVerticesBuffer(new BABYLON.VertexBuffer(engine, partBuf.getBuffer(), "pdata", false, false, 8, true, 0, 4));
+    plasmaMesh.setVerticesBuffer(new BABYLON.VertexBuffer(engine, partBuf.getBuffer(), "pdata2", false, false, 8, true, 4, 4));
+    csP.setStorageBuffer("parts", partBuf);
+  } else {
+    cpu.P = new Float32Array(n * 8);
+    for (let i = 0; i < n; i++) cpu.P[i * 8 + 3] = -1;
+    cpu.buf = new BABYLON.Buffer(engine, cpu.P, true, 8, false, true);
+    plasmaMesh.setVerticesBuffer(cpu.buf.createVertexBuffer("pdata", 0, 4));
+    plasmaMesh.setVerticesBuffer(cpu.buf.createVertexBuffer("pdata2", 4, 4));
+  }
+  plasmaMesh.forcedInstanceCount = n;
+  plasmaMat.setFloat("pSize", n > 1.5e6 ? 0.085 : n > 7e5 ? 0.1 : n > 3e5 ? 0.13 : n > 1e5 ? 0.17 : 0.24);
+  plasmaMat.setFloat("alphaK", Math.min(1.3, Math.sqrt(200000 / n)));
+  $("npart").textContent = n.toLocaleString("ko-KR");
+}
+
+/* ─── WebGL 대체 경로: 거친 격자와 적은 입자를 CPU 로 ─── */
+function setupCPU() {
+  gdim = gridDims(2.4);
+  NC = gdim[0] * gdim[1] * gdim[2];
+  cpu = { field: new Float32Array(NC * 3), frame: 0, seed: 1 };
+  setParticleCount(+(Q.get("n") || $("count").value));
+}
+function cpuField() {
+  const [nx, ny, nz, h] = gdim, o = GRID.min, out = [0, 0, 0];
+  for (let iz = 0, i = 0; iz < nz; iz++) for (let iy = 0; iy < ny; iy++) for (let ix = 0; ix < nx; ix++, i++) {
+    segB(o[0] + ix * h, o[1] + iy * h, o[2] + iz * h, out);
+    cpu.field[i * 3] = out[0]; cpu.field[i * 3 + 1] = out[1]; cpu.field[i * 3 + 2] = out[2];
+  }
+}
+function cpuSampleB(x, y, z, out) {
+  const [nx, ny, nz, h] = gdim;
+  const gx = (x - GRID.min[0]) / h, gy = (y - GRID.min[1]) / h, gz = (z - GRID.min[2]) / h;
+  if (gx < 0 || gy < 0 || gz < 0 || gx > nx - 1 || gy > ny - 1 || gz > nz - 1) return false;
+  const ix = Math.min(nx - 2, gx | 0), iy = Math.min(ny - 2, gy | 0), iz = Math.min(nz - 2, gz | 0);
+  const fx = gx - ix, fy = gy - iy, fz = gz - iz, F = cpu.field, sxy = nx * ny;
+  for (let c = 0; c < 3; c++) {
+    const g = (a, b, d) => F[((ix + a) + nx * (iy + b) + sxy * (iz + d)) * 3 + c];
+    out[c] = ((g(0, 0, 0) * (1 - fx) + g(1, 0, 0) * fx) * (1 - fy) + (g(0, 1, 0) * (1 - fx) + g(1, 1, 0) * fx) * fy) * (1 - fz)
+           + ((g(0, 0, 1) * (1 - fx) + g(1, 0, 1) * fx) * (1 - fy) + (g(0, 1, 1) * (1 - fx) + g(1, 1, 1) * fx) * fy) * fz;
+  }
+  return true;
+}
+let cpuRnd = 12345;
+const cr = () => (cpuRnd = (cpuRnd * 16807) % 2147483647) / 2147483647;
+function cpuSpawn(o, st) {
+  const P = cpu.P, r = cr();
+  let x, y, z, vpar = 0, kind = 0, temp = 0.3, life = 4;
+  const ball = (s) => { let a, b, c; do { a = cr() * 2 - 1; b = cr() * 2 - 1; c = cr() * 2 - 1; } while (a * a + b * b + c * c > 1); return [a * s, b * s, c * s]; };
+  if (r < st.flare * 0.3) {
+    const b = ball(1); x = b[0] * 5; y = st.xH + b[1] * 1.4; z = b[2] * 1.6;
+    vpar = (cr() < 0.5 ? -1 : 1) * (14 + 28 * cr()); temp = 0.8 + 0.6 * cr(); life = 2.5 + 4 * cr();
+  } else if (r < st.flare * 0.3 + st.eject * 0.15) {
+    const s = 0.35 + 2.45 * cr(), a = ropeAxis(s, st.H), b = ball(ROPE_A * 2.2);
+    x = a[0] + b[0]; y = a[1] + b[1]; z = b[2]; vpar = 12 + 22 * cr(); kind = 2; temp = 0.45 + 0.3 * cr(); life = 5 + 6 * cr();
+  } else if (r < st.flare * 0.3 + st.eject * 0.15 + 0.12 * st.ropeOn) {
+    const s = 0.25 + 2.65 * cr(), a = ropeAxis(s, st.H), b = ball(ROPE_A * 0.9);
+    x = a[0] + b[0]; y = a[1] + b[1]; z = b[2]; vpar = (cr() - 0.5) * 2; kind = 1; temp = 0.12 + 0.15 * cr(); life = 6 + 8 * cr();
+  } else {
+    const neg = cr() < 0.5, cx = neg ? st.spotN[0] : st.spotP[0], cz = neg ? st.spotN[2] : st.spotP[2];
+    const a = cr() * TAU, rr = 3.2 * Math.sqrt(cr());
+    x = cx + rr * Math.cos(a); y = 0.25; z = cz + rr * Math.sin(a);
+    const B = [0, 0, 0]; cpuSampleB(x, y, z, B);
+    vpar = (B[1] >= 0 ? 1 : -1) * (6 + 8 * cr()) * (1 + st.flare * 1.5); temp = 0.3 + 0.3 * cr() + st.flare * 0.5; life = 3 + 6 * cr();
+  }
+  P[o] = x; P[o + 1] = y; P[o + 2] = z; P[o + 3] = life; P[o + 4] = vpar; P[o + 5] = kind; P[o + 6] = cr(); P[o + 7] = temp;
+}
+function cpuStep(st, dt, t) {
+  const P = cpu.P, B = [0, 0, 0];
+  // ABC 흐름: 값싼 발산 없는 난류 (GPU 의 컬 노이즈 대신)
+  for (let i = 0; i < NPART; i++) {
+    const o = i * 8;
+    if (P[o + 3] <= 0) { cpuSpawn(o, st); continue; }
+    let x = P[o], y = P[o + 1], z = P[o + 2], vpar = P[o + 4], kind = P[o + 5], temp = P[o + 7];
+    const ux = Math.sin(0.21 * z + t * 0.3) + Math.cos(0.17 * y), uy = Math.sin(0.19 * x + t * 0.25) + Math.cos(0.21 * z), uz = Math.sin(0.17 * y + t * 0.2) + Math.cos(0.19 * x);
+    if (kind > 1.5) {
+      const dx = x, dy = y - st.H * 0.45 + 2, dz = z, dl = Math.hypot(dx, dy, dz) || 1;
+      x += (dx / dl * vpar + ux * 0.8) * dt; y += (dy / dl * vpar + st.dHdt * 0.6 + uy * 0.8) * dt; z += (dz / dl * vpar + uz * 0.8) * dt;
+      vpar *= 1 - 0.04 * dt; temp -= temp * 0.12 * dt;
+    } else {
+      if (!cpuSampleB(x, y, z, B)) { P[o + 3] = -1; continue; }
+      const m = Math.hypot(B[0], B[1], B[2]) || 1e-5, bx = B[0] / m, by = B[1] / m, bz = B[2] / m;
+      const sg = Math.min(1, Math.max(0, (temp - 0.12) / 0.33)); vpar += -6 * by * Math.max(1 - sg * sg * (3 - 2 * sg), 0.04) * dt;
+      vpar *= 1 - 0.12 * dt;
+      const tu = 0.3 * (0.35 + temp);
+      x += (bx * vpar + ux * tu) * dt; y += (by * vpar + uy * tu) * dt; z += (bz * vpar + uz * tu) * dt;
+      if (st.ropeOn) {
+        const s = Math.atan2(Math.max(y, 0) / Math.max(st.H, 1), -x / ROPE_L), a = ropeAxis(s, st.H);
+        const dd = Math.hypot(x - a[0], y - a[1], z), w = Math.exp(-dd * dd / (2 * (ROPE_A * 2.2) ** 2));
+        y += Math.sin(s) * st.dHdt * w * dt; x += -Math.cos(s) * 0.1 * st.dHdt * w * dt;
+      }
+      temp -= temp * 0.16 * (0.6 + 0.6 * temp) * dt;
+    }
+    P[o] = x; P[o + 1] = y; P[o + 2] = z; P[o + 3] -= dt; P[o + 4] = vpar; P[o + 7] = temp;
+    if (y < -0.3 || Math.abs(x) > 120 || y > 160 || Math.abs(z) > 90) P[o + 3] = -1;
+  }
+}
+
+/* ═════════════ 한 걸음 ═════════════ */
+let simT = Q.has("t") ? +Q.get("t") : 0, frameSeed = 1, playing = true, speed = 1, showLines = true;
+let lineCursor = 0, flashT = -1;
+function uploadSources(st) {
+  buildSources(st); findSpots(st);
+  if (GPU) {
+    segBuf.update(SEG);
+    gridUbo.updateFloat4("gmin", GRID.min[0], GRID.min[1], GRID.min[2], 0);
+    gridUbo.updateFloat4("gdim", gdim[0], gdim[1], gdim[2], gdim[3]);
+    gridUbo.updateFloat4("misc", nSeg, 0, 0, 0);
+    gridUbo.update();
+    csB.dispatch(Math.ceil(NC / 64));
+  } else if (cpu.frame++ % 4 === 0) cpuField();
+}
+function stepSim(st, dt) {
+  if (GPU) {
+    simUbo.updateFloat4("a", dt, st.t, frameSeed++, st.flare);
+    simUbo.updateFloat4("b", 0, st.xH, 0, st.eject);
+    simUbo.updateFloat4("c", ROPE_L, st.H, st.dHdt, ROPE_A);
+    simUbo.updateFloat4("d", st.spotP[0], 0, st.spotP[2], st.ropeOn);
+    simUbo.updateFloat4("e", st.spotN[0], 0, st.spotN[2], NPART);
+    simUbo.updateFloat4("f", 0.5, 6.0, 0.22, 0.12);
+    simUbo.update();
+    csP.dispatch(Math.ceil(NPART / 256));
+  } else cpuStep(st, dt, st.t);
+}
+
+function refreshLines(st, all) {
+  if (!st.spotP) { buildSources(st); findSpots(st); }
+  const n = all ? LINE_SEEDS.length : 6;
+  for (let k = 0; k < n; k++) { traceLine(lineCursor, st); lineCursor = (lineCursor + 1) % LINE_SEEDS.length; }
+  // 점으로 펼쳐 빛줄기로
+  let c = 0;
+  if (showLines) for (const L of LINES) {
+    const pts = L.pts, np = pts.length / 4;
+    if (np < 2) continue;
+    const hot = L.kind === "pf" ? Math.min(1, st.flare * 1.6) : L.kind === "rope" ? 0.15 + st.flare * 0.4 : 0;
+    const bright = L.kind === "rope" ? 0.75 : L.kind === "pf" ? 0.4 + st.Ipf * 0.5 : 0.45;
+    let acc = 0;
+    for (let j = 0; j < np - 1 && c < MAX_LINE_PTS; j++) {
+      const o = j * 4;
+      const ax = pts[o], ay = pts[o + 1], az = pts[o + 2], bx = pts[o + 4], by = pts[o + 5], bz = pts[o + 6];
+      const len = Math.hypot(bx - ax, by - ay, bz - az), sub = Math.max(1, Math.round(len / 0.22));
+      for (let s = 0; s < sub && c < MAX_LINE_PTS; s++) {
+        const f = s / sub, q = c * 8;
+        LINEBUF[q] = ax + (bx - ax) * f; LINEBUF[q + 1] = ay + (by - ay) * f; LINEBUF[q + 2] = az + (bz - az) * f; LINEBUF[q + 3] = 1;
+        LINEBUF[q + 4] = hot; LINEBUF[q + 5] = 3; LINEBUF[q + 6] = acc; LINEBUF[q + 7] = bright * Math.min(1.6, 0.5 + 0.12 * Math.sqrt(pts[o + 3]));
+        acc += len / sub; c++;
+      }
+    }
+  }
+  lineVB.update(LINEBUF);
+  lineMesh.forcedInstanceCount = c;
+  lineMesh.isVisible = c > 0;
+}
+
+/* ═════════════ 상태 표시 ═════════════ */
+let hudN = 0, fpsAcc = 0, fpsN = 0;
+function hud(st) {
+  if (hudN++ % 6) return;
+  const a = st.t - T_BLOW;
+  let ph;
+  if (st.regrow > 0) ph = "새 자속 밧줄이 떠오릅니다";
+  else if (a < -8) ph = "흑점이 엇갈리며 자기장이 꼬입니다";
+  else if (a < -1.5) ph = "꼬임이 임계점에 다가갑니다";
+  else if (a < 0) ph = "임계점 — 밧줄이 흔들립니다";
+  else if (a < 1.2) ph = "자기 재결합! 섬광";
+  else if (a < 6) ph = "밧줄이 우주로 날아갑니다";
+  else if (a < 14) ph = "플레어 고리에 플라즈마가 가득 찹니다";
+  else ph = "식은 플라즈마가 코로나 비로 떨어집니다";
+  $("phase").textContent = ph;
+  $("twist").textContent = st.ropeOn ? st.twist.toFixed(2) + " 바퀴" : "—";
+  $("energy").textContent = (st.energy * 100 / 1.15).toFixed(0) + "%";
+  $("ebar").style.width = Math.min(100, st.energy * 100 / 1.15) + "%";
+  $("height").textContent = st.ropeOn ? Math.round(st.H * 5000).toLocaleString("ko-KR") + " km" : "날아감";
+  $("clock").textContent = st.t.toFixed(1) + " s";
+}
+
+/* ═════════════ 조작 ═════════════ */
+function setHud(show) {
+  $("hud").classList.toggle("hide", !show); $("showhud").classList.toggle("vis", !show);
+  $("bhud").classList.toggle("on", show); $("bhud").textContent = show ? "설명 숨기기" : "설명 보기";
+}
+const hudShown = () => !$("hud").classList.contains("hide");
+$("bhud").onclick = () => setHud(!hudShown());
+$("closehud").onclick = () => setHud(false);
+$("showhud").onclick = () => setHud(true);
+const tog = (id, f) => { const b = $(id); b.onclick = () => { b.classList.toggle("on"); f(b.classList.contains("on")); }; return b; };
+tog("blines", v => { showLines = v; });
+const bplay = tog("bplay", v => playing = v);
+$("breset").onclick = () => { simT = 0; flashT = -1; };
+$("bblow").onclick = () => { simT = T_BLOW - 1.5; flashT = -1; };
+$("speed").oninput = e => speed = +e.target.value;
+addEventListener("keydown", e => {
+  if (e.code === "Space") { e.preventDefault(); bplay.click(); }
+  if (e.key === "h" || e.key === "H") setHud(!hudShown());
+});
+
+/* ═════════════ 시작 ═════════════ */
+(async () => {
+  engine = await makeEngine();
+  const opts = GPU ? [[262144, "26만"], [524288, "52만"], [1048576, "105만"], [2097152, "210만"]] : [[30000, "3만"], [60000, "6만"], [120000, "12만"]];
+  for (const [v, l] of opts) { const o = document.createElement("option"); o.value = v; o.textContent = l; $("count").appendChild(o); }
+  $("count").value = GPU ? 524288 : 60000;
+  if (Q.has("n")) { const o = document.createElement("option"); o.value = Q.get("n"); o.textContent = (+Q.get("n")).toLocaleString("ko-KR"); $("count").appendChild(o); $("count").value = Q.get("n"); }
+  $("mode").textContent = GPU ? "WebGPU 컴퓨트" : "WebGL + CPU";
+  if (Q.get("hud") === "0") setHud(false);
+  if (Q.get("lines") === "0") $("blines").click();
+  await buildScene();
+  $("count").onchange = e => setParticleCount(+e.target.value);
+  addEventListener("resize", () => engine.resize());
+
+  // 미리 데우기: 플라즈마가 고리를 채우도록 몇 초를 먼저 돌린다 (?t= 이면 그 시각까지)
+  const warmFrom = Math.max(0, simT - 6), warmTo = simT;
+  const wdt = 1 / 30;
+  if (GPU) {
+    let st = state(warmFrom);
+    buildSources(st); uploadSources(st);
+    await csB.dispatchWhenReady(Math.ceil(NC / 64));
+    stepSim(st, wdt);
+    await csP.dispatchWhenReady(Math.ceil(NPART / 256));
+  }
+  for (let t = warmFrom - 3; t < warmTo; t += wdt) {
+    const st = state(Math.max(0, t));
+    uploadSources(st); stepSim(st, wdt);
+    if (GPU) engine.flushFramebuffer && engine.flushFramebuffer();
+  }
+  refreshLines(state(simT), true);
+
+  let shake = 0;
+  scene.onBeforeRenderObservable.add(() => {
+    const dtReal = Math.min(engine.getDeltaTime() / 1000, 0.05);
+    fpsAcc += dtReal; fpsN++;
+    const frozen = Q.has("freeze");
+    if (playing && !frozen) {
+      simT += dtReal * speed;
+      if (simT >= LOOP) simT -= LOOP;
+    }
+    const st = state(simT);
+    if (!frozen || GPU) {
+      uploadSources(st);
+      if (!frozen) {
+        const sub = Math.max(1, Math.ceil(dtReal * speed / 0.034));
+        for (let k = 0; k < sub; k++) stepSim(st, dtReal * speed / sub);
+      }
+    }
+    if (!GPU && !frozen) cpu.buf.update(cpu.P);
+    refreshLines(st, false);
+    // 섬광과 카메라 떨림
+    const a = simT - T_BLOW;
+    const fl = a > 0 && a < 2.5 ? Math.exp(-a / 0.35) * Math.min(1, a / 0.05) : 0;
+    $("flash").style.opacity = (fl * 0.85).toFixed(3);
+    pipe.imageProcessing.exposure = 1.0 + 1.4 * fl + 0.25 * st.flare;
+    shake = fl;
+    cam.target.set((Math.random() - 0.5) * shake * 1.2, 12 + (Math.random() - 0.5) * shake * 1.2, 0);
+    plasmaMat.setFloat("flare", st.flare); plasmaMat.setFloat("time", simT);
+    lineMesh.material.setFloat("time", simT);
+    sunMat.setVector3("camPos", cam.position);
+    sunMat.setVector3("spotP", new BABYLON.Vector3(st.spotP[0], 0, st.spotP[2]));
+    sunMat.setVector3("spotN", new BABYLON.Vector3(st.spotN[0], 0, st.spotN[2]));
+    sunMat.setFloat("time", simT); sunMat.setFloat("flare", st.flare);
+    sunMat.setFloat("ribbon", 1.2 + Math.max(0, a) * 0.45); sunMat.setFloat("ropeL", ROPE_L);
+    skyMat.setFloat("flare", st.flare + fl);
+    hud(st);
+  });
+  scene.executeWhenReady(() => { $("loading").remove(); console.log("flare ready", GPU ? "webgpu" : "webgl", NPART, NC, nSeg); });
+  engine.runRenderLoop(() => scene.render());
+})().catch(e => { $("loading").textContent = "오류: " + e.message; console.error(e); });
+</script>
+</body>
+</html>
