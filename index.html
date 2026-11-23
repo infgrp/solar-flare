@@ -212,16 +212,19 @@ function segB(px, py, pz, out) {
 /* ═════════════ 자기력선 추적 (CPU, 정확한 비오–사바르) ═════════════ */
 const LINE_SEEDS = [];
 {
-  for (let k = 0; k < 30; k++) { const a = TAU * k / 30, r = k % 2 ? 1.4 : 3.0; LINE_SEEDS.push({ p: [r * Math.cos(a), 0.3, r * Math.sin(a)], kind: "spot" }); }
-  for (let k = 0; k < 12; k++) LINE_SEEDS.push({ p: [-30 + 60 * k / 11, 0.3, -15], kind: "arc" });
-  for (let k = 0; k < 16; k++) { const a = TAU * k / 16, r = ROPE_A * (k % 2 ? 0.5 : 0.95); LINE_SEEDS.push({ p: [-ROPE_L + r * Math.cos(a), 0.35, r * Math.sin(a)], kind: "rope" }); }
-  for (let k = 0; k < 14; k++) LINE_SEEDS.push({ p: [-13 + 26 * k / 13, 0.3, -2.2 - (k % 3) * 0.9], kind: "pf" });
+  // 양극 흑점 둘레 네 겹 고리 → 두 흑점을 잇는 활동 영역 고리
+  for (let ring = 0; ring < 4; ring++) for (let k = 0; k < 16; k++) {
+    const a = TAU * (k + ring * 0.37) / 16, r = 1.0 + ring * 0.85;
+    LINE_SEEDS.push({ p: [r * Math.cos(a), 0.3, r * Math.sin(a)], kind: "spot" });
+  }
+  for (let k = 0; k < 22; k++) LINE_SEEDS.push({ p: [-32 + 64 * k / 21, 0.3, -13 - (k % 3) * 2.2], kind: "arc" });   // 덮개 아치
+  for (let k = 0; k < 26; k++) LINE_SEEDS.push({ p: [-13 + 26 * k / 25, 0.3, -1.8 - (k % 4) * 0.7], kind: "pf" });   // 플레어 고리
 }
 const LINES = LINE_SEEDS.map(() => ({ pts: [], kind: "" }));
 const Bt = [0, 0, 0], Bt2 = [0, 0, 0];
 function traceLine(i, st) {
   const seed = LINE_SEEDS[i], L = LINES[i];
-  L.kind = seed.kind; L.pts.length = 0;
+  L.kind = seed.kind; L.pts.length = 0; L.done = false;
   if (seed.kind === "pf" && st.Ipf < 0.05) return;
   if (seed.kind === "rope" && !st.ropeOn) return;
   let [x, y, z] = seed.p;
@@ -236,7 +239,7 @@ function traceLine(i, st) {
     segB(mx, my, mz, Bt2);
     m = Math.hypot(Bt2[0], Bt2[1], Bt2[2]) || 1;
     x += dir * h * Bt2[0] / m; y += dir * h * Bt2[1] / m; z += dir * h * Bt2[2] / m;
-    if (y < 0 || Math.abs(x) > 70 || y > 90 || Math.abs(z) > 50) break;
+    if (y < 0 || Math.abs(x) > 70 || y > 90 || Math.abs(z) > 50) { L.done = true; L.open = y >= 0; break; }
   }
 }
 
@@ -340,7 +343,7 @@ fn spawn(pp: ptr<function, Particle>) {
   let r = rnd();
   var pos: vec3<f32>; var vpar = 0.0; var kind = 0.0; var temp = 0.3; var life = 4.0;
   if (r < flare * 0.3) {                          // 재결합 지점: 하얗게 달아오른 플라즈마가 양쪽으로 튄다
-    pos = S.b.xyz + rball() * vec3<f32>(5.0, 1.4, 1.6);
+    pos = S.b.xyz + rball() * vec3<f32>(4.5, 2.6, 0.7);
     vpar = select(-1.0, 1.0, rnd() < 0.5) * (14.0 + 28.0 * rnd());
     temp = 0.8 + 0.6 * rnd(); life = 2.5 + 4.0 * rnd();
   } else if (r < flare * 0.3 + eject * 0.15) {    // 코로나 질량 방출
@@ -435,6 +438,7 @@ void main() {
     sz = max(pSize, 0.11) * 1.1;
   } else {
     col = heat(temp) * smoothstep(0.0, 0.6, life) * alphaK;
+    if (kind < 0.5) col *= (mix(0.16, 1.0, smoothstep(0.62, 1.0, temp)) + 0.55 * (1.0 - smoothstep(0.1, 0.28, temp))) * (1.0 - 0.5 * smoothstep(0.95, 1.35, temp));
     if (kind > 0.5 && kind < 1.5) col *= 1.25;
     sz = pSize * (0.7 + 0.6 * min(temp, 1.5));
   }
@@ -470,54 +474,172 @@ uniform float time;
 uniform float flare;
 uniform float ribbon;
 uniform float ropeL;
+uniform float pxs;
+float h1(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 vec2 h2(vec2 p) { p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))); return fract(sin(p) * 43758.5453); }
-vec2 voro(vec2 x, float t) {
-  vec2 n = floor(x), f = fract(x); float d1 = 8.0, d2 = 8.0;
+float h3(vec3 p) { p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3)) * 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float vn2(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h1(i), h1(i + vec2(1.0, 0.0)), f.x), mix(h1(i + vec2(0.0, 1.0)), h1(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float vn3(vec3 p) {
+  vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(h3(i), h3(i + vec3(1.0, 0.0, 0.0)), f.x), mix(h3(i + vec3(0.0, 1.0, 0.0)), h3(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+             mix(mix(h3(i + vec3(0.0, 0.0, 1.0)), h3(i + vec3(1.0, 0.0, 1.0)), f.x), mix(h3(i + vec3(0.0, 1.0, 1.0)), h3(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
+}
+float fbm2(vec2 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * vn2(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return s; }
+// 보로노이: (가장 가까운 거리, 두 번째 거리, 칸 번호)
+vec3 voro(vec2 x, float t) {
+  vec2 n = floor(x), f = fract(x); float d1 = 8.0, d2 = 8.0, id = 0.0;
   for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
     vec2 g = vec2(float(i), float(j)), o = h2(n + g);
-    o = 0.5 + 0.5 * sin(t + 6.2831 * o);
-    float d = length(g + o - f);
-    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+    o = 0.5 + 0.42 * sin(t + 6.2831 * o);
+    vec2 r = g + o - f; float d = dot(r, r);
+    if (d < d1) { d2 = d1; d1 = d; id = h1(n + g); } else if (d < d2) { d2 = d; }
   }
-  return vec2(d1, d2);
+  return vec3(sqrt(d1), sqrt(d2), id);
 }
-float spot(vec2 p, vec3 c) {
-  float d = length(p - c.xz);
-  return d;
+// 쌀알 무늬: 지름 약 1,500 km(0.3칸). 밝은 알갱이 + 가는 어두운 골. 멀어서 한 화소보다 작아지면 평균 밝기로
+float granule(vec2 p, float fp) {
+  vec2 q = p * 1.9;
+  q += (vec2(vn2(q * 0.23 + time * 0.04), vn2(q * 0.23 + vec2(7.3, 2.1) - time * 0.04)) - 0.5) * 1.5;
+  vec3 v = voro(q, time * 0.3);
+  float lane = smoothstep(0.0, 0.11, v.y - v.x);
+  float dome = 1.0 - 0.45 * v.x * v.x;
+  float I = mix(0.6, 1.0, lane) * dome * (0.84 + 0.3 * v.z) * (0.85 + 0.3 * vn2(q * 2.7 + v.z * 9.0));
+  return mix(I, 0.8 + 0.12 * (I - 0.8), smoothstep(0.12, 0.4, fp));
 }
+// 흑점 하나의 모양: 들쭉날쭉한 본그림자·반그림자 경계 (x: 본그림자 0 → 반그림자 끝 1)
+vec4 spotShape(vec2 p, vec3 c, float seed) {
+  vec2 q = p - c.xz; float r = length(q);
+  vec2 cs = q / max(r, 1e-4);
+  float rU = 1.55 * (0.82 + 0.36 * vn3(vec3(cs * 2.3, seed)));
+  float rP = 4.6 * (0.86 + 0.28 * vn3(vec3(cs * 1.7, seed + 5.0)));
+  float umb = 1.0 - smoothstep(rU - 0.1, rU + 0.1, r);
+  float pen = 1.0 - smoothstep(rP - 0.2, rP + 0.2, r);
+  float fil = 0.55 * vn3(vec3(cs * 24.0, r * 0.7 + seed)) + 0.45 * vn3(vec3(cs * 58.0, r * 1.5 + seed * 3.0 - time * 0.04));
+  float grain = exp(-pow((r - rU - 0.3) / 0.25, 2.0));
+  return vec4(umb, pen, fil, grain);
+}
+vec3 photo(float I) { return vec3(1.0, 0.34, 0.07) * I + vec3(0.3, 0.2, 0.06) * I * I * I; }
 void main() {
   vec2 p = vW.xz;
-  vec2 warp = vec2(sin(p.y * 0.31 + time * 0.2) + sin(p.x * 0.17 - time * 0.13), cos(p.x * 0.27 - time * 0.17) + sin(p.y * 0.21 + time * 0.11)) * 0.9;
-  vec2 v1 = voro((p + warp) * 0.42, time * 0.3);
-  vec2 v2 = voro(p * 0.09 + 3.0 + warp * 0.05, time * 0.08);
-  vec2 v3 = voro((p - warp) * 1.3 + 7.0, time * 0.6);
-  float gran = smoothstep(0.02, 0.45, v1.y - v1.x);
-  float cell = pow(1.0 - v1.x, 2.0) * (0.75 + 0.25 * v3.x);
-  float sup = smoothstep(0.0, 0.2, v2.y - v2.x);
-  float bright = fract(sin(dot(floor((p + warp) * 0.42), vec2(12.9, 78.2))) * 43758.5);
-  vec3 lane = vec3(0.012, 0.0, 0.0);
-  vec3 hot = mix(vec3(0.22, 0.012, 0.0), vec3(0.95, 0.17, 0.02), cell * (0.55 + 0.45 * bright));
-  vec3 col = mix(lane, hot, gran) * mix(0.25, 1.0, sup);
-  // 흑점: 어두운 본그림자 + 바퀴살 반그림자
-  for (int k = 0; k < 2; k++) {
-    vec3 c = k == 0 ? spotP : spotN;
-    vec2 q = p - c.xz; float d = length(q);
-    float ang = atan(q.y, q.x);
-    float pen = 1.0 - smoothstep(2.8, 4.6, d);
-    float fil = 0.6 + 0.4 * sin(ang * 46.0 + sin(ang * 7.0) * 3.0);
-    col = mix(col, vec3(0.32, 0.05, 0.01) * fil, pen * 0.85);
-    col = mix(col, vec3(0.015, 0.0, 0.0), 1.0 - smoothstep(1.4, 2.6, d));
-    col += vec3(1.0, 0.4, 0.1) * exp(-pow((d - 5.5) / 2.0, 2.0)) * 0.12;   // 쌀알 사이 밝은 띠 (플라주)
-  }
-  // 플레어 리본: 극성 반전선 양쪽으로 벌어지는 두 줄
-  float along = 1.0 - smoothstep(ropeL * 0.7, ropeL * 1.05, abs(p.x));
-  float rb = exp(-pow((abs(p.y) - ribbon) / 0.55, 2.0)) * along * (0.6 + 0.4 * gran);
-  col += vec3(3.0, 2.6, 2.2) * rb * flare * 1.6;
   vec3 V = normalize(camPos - vW);
   float mu = max(dot(normalize(vN), V), 0.0);
-  col *= 0.45 + 0.55 * pow(mu, 0.4);
-  col += vec3(0.9, 0.25, 0.05) * pow(1.0 - mu, 6.0) * 0.6;   // 가장자리 붉은 테
+  float fp = length(camPos - vW) * pxs / max(mu, 0.4);      // 한 화소가 덮는 표면 길이
+  // 쌀알 + 중간 크기 대류(중쌀알)
+  float I = granule(p, fp) * (0.78 + 0.44 * fbm2(p * 0.55 + time * 0.01));
+  // 초쌀알 경계의 밝은 그물 (채층 네트워크)
+  vec2 w = (vec2(fbm2(p * 0.12), fbm2(p * 0.12 + 4.0)) - 0.5) * 3.0;
+  vec3 sg = voro(p * 0.16 + w, time * 0.02);
+  float net = exp(-pow((sg.y - sg.x) / 0.16, 2.0)) * smoothstep(0.45, 0.9, vn2(p * 1.6) * 0.6 + vn2(p * 4.1) * 0.4);
+  // 활동 영역: 밝은 플라주 + 두 흑점을 잇는 자기장 방향 섬유 (2차원 두 극의 자기력선 = θ₊ − θ₋ 일정)
+  vec2 a = p - spotP.xz, b = p - spotN.xz;
+  float ra = length(a), rb = length(b);
+  float psi = atan(a.y, a.x) - atan(b.y, b.x);
+  float phi = log((ra + 0.4) / (rb + 0.4));
+  float fib = 0.6 * vn3(vec3(cos(psi) * 8.0, sin(psi) * 8.0, phi * 1.3)) + 0.4 * vn3(vec3(cos(psi) * 19.0, sin(psi) * 19.0, phi * 2.6 + 3.0));
+  vec2 mid = 0.5 * (spotP.xz + spotN.xz);
+  float ar = 1.0 - smoothstep(7.0, 21.0, length(p - mid));
+  float plage = ar * smoothstep(0.42, 0.75, fbm2(p * 0.8 + 3.0)) * (1.0 - smoothstep(0.0, 4.0, 5.0 - min(ra, rb)));
+  I *= 1.0 + 0.32 * net * (1.0 - 0.5 * ar) + 0.55 * plage;
+  I *= 1.0 + ar * 0.55 * (fib - 0.5);
+  // δ 흑점: 반대 극성의 두 본그림자가 반그림자 하나를 함께 쓴다. 사이의 반그림자 섬유는 자기장을 따라 두 본그림자를 잇는다
+  vec4 A1 = spotShape(p, spotP, 1.3), A2 = spotShape(p, spotN, 7.9);
+  float umb = max(A1.x, A2.x), pen = max(A1.y, A2.y);
+  float w1 = 1.0 / (ra * ra + 0.5), w2 = 1.0 / (rb * rb + 0.5);
+  float radial = (A1.z * w1 + A2.z * w2) / (w1 + w2);
+  float along = 0.55 * vn3(vec3(cos(psi) * 15.0, sin(psi) * 15.0, phi * 0.9)) + 0.45 * vn3(vec3(cos(psi) * 34.0, sin(psi) * 34.0, phi * 1.8 + 2.0));
+  float both = A1.y * A2.y;
+  float fil = mix(radial, along, both * 0.9);
+  float penI = (0.24 + 0.55 * smoothstep(0.38, 0.72, fil)) * (0.82 + 0.25 * (1.0 - both));
+  penI += 0.35 * max(A1.w, A2.w) * smoothstep(0.45, 0.8, fil) * (1.0 - umb);
+  float umbI = 0.035 + 0.12 * smoothstep(0.78, 0.97, vn2(p * 8.0 + 3.0));
+  I *= 1.0 - 0.12 * smoothstep(9.0, 5.0, min(ra, rb)) * (1.0 - pen);   // 흑점 둘레 고리 (moat)
+  I = mix(I, penI, pen);
+  I = mix(I, umbI, umb);
+  vec3 col = photo(I) * 0.5;
+  // 플레어 리본: 극성 반전선 양쪽으로 벌어지는 두 줄 (서로 엇갈려 S자), 매듭진 밝은 점들
+  float rb2 = 0.0;
+  for (int k = 0; k < 2; k++) {
+    float s = k == 0 ? 1.0 : -1.0;
+    float lo = s > 0.0 ? -0.95 * ropeL : -0.55 * ropeL, hi = s > 0.0 ? 0.55 * ropeL : 0.95 * ropeL;
+    float ext = smoothstep(lo - 2.5, lo, p.x) * smoothstep(hi + 2.5, hi, p.x);
+    float zc = s * ribbon + (vn2(vec2(p.x * 0.22, s * 3.0)) - 0.5) * 2.2;
+    float wd = 0.28 + 0.2 * vn2(vec2(p.x * 0.7, s * 9.0));
+    float d = (p.y - zc) / wd;
+    float knots = 0.45 + 0.9 * smoothstep(0.35, 0.85, vn2(vec2(p.x * 1.4, p.y * 1.4)));
+    rb2 += exp(-d * d) * ext * knots;
+    rb2 += 0.08 * ext * smoothstep(0.0, 1.0, (s * (zc - p.y)) / max(ribbon, 0.5)) * step(0.0, s * (zc - p.y)) * step(abs(p.y), ribbon + 1.0);
+  }
+  col += vec3(2.4, 2.2, 2.3) * rb2 * flare * 1.4;
+  // 가장자리 어두워짐 + 붉어짐
+  col *= (0.5 + 0.5 * pow(mu, 0.35)) * mix(vec3(1.0, 0.7, 0.55), vec3(1.0), pow(mu, 0.3));
   gl_FragColor = vec4(col, 1.0);
+}`;
+/* 채층·코로나 껍질: 비스듬히 볼수록 두꺼워 보이는 붉은 테 */
+BABYLON.Effect.ShadersStore.atmVertexShader = BABYLON.Effect.ShadersStore.sunVertexShader;
+BABYLON.Effect.ShadersStore.atmFragmentShader = `
+precision highp float;
+varying vec3 vW; varying vec3 vN;
+uniform vec3 camPos;
+uniform float flare;
+void main() {
+  vec3 V = normalize(camPos - vW);
+  float mu = abs(dot(normalize(vN), V));
+  float k = min(0.012 / (mu + 0.012), 1.0);
+  vec3 col = vec3(1.0, 0.3, 0.08) * k * 0.55 + vec3(0.8, 0.55, 0.4) * k * k * 0.25 + vec3(0.6, 0.75, 1.0) * k * flare * 0.25;
+  gl_FragColor = vec4(col, 1.0);
+}`;
+/* 코로나 고리: 자기력선을 따라 빛나는 가는 플라즈마 다발 (광학적으로 얇은 관 → 단면 길이만큼 밝다) */
+BABYLON.Effect.ShadersStore.loopVertexShader = `
+precision highp float;
+attribute vec3 position;
+attribute vec4 ia;
+attribute vec4 ib;
+attribute vec4 ic;
+uniform mat4 view;
+uniform mat4 projection;
+uniform float time;
+varying float vS;
+varying vec3 vCol;
+vec3 loopCol(float T) {
+  vec3 c = mix(vec3(1.0, 0.3, 0.07), vec3(1.0, 0.68, 0.28), smoothstep(0.0, 0.45, T));
+  c = mix(c, vec3(1.0, 0.94, 0.82), smoothstep(0.45, 0.75, T));
+  return mix(c, vec3(0.72, 0.9, 1.3), smoothstep(0.75, 1.0, T));
+}
+void main() {
+  float f = position.x * 0.5 + 0.5;
+  vec3 va = (view * vec4(ia.xyz, 1.0)).xyz, vb = (view * vec4(ib.xyz, 1.0)).xyz;
+  vec3 v = mix(va, vb, f);
+  vec3 t = vb - va; float tl = length(t); t = tl > 1e-5 ? t / tl : vec3(1.0, 0.0, 0.0);
+  vec3 sd = cross(t, normalize(-v)); float sl = length(sd); sd = sl > 1e-4 ? sd / sl : vec3(0.0, 1.0, 0.0);
+  // 너무 멀어 한 화소보다 가늘어지면 굵기를 유지하고 밝기를 줄인다
+  float rad = ic.x, minR = -v.z * 0.0011;
+  float dim = min(1.0, rad / max(minR, 1e-5));
+  rad = max(rad, minR);
+  v += sd * position.y * rad * 3.0;
+  gl_Position = projection * vec4(v, 1.0);
+  float s = ia.w + f * distance(ia.xyz, ib.xyz), L = max(ib.w, 1e-3), u = s / L;
+  float y = mix(ia.y, ib.y, f);
+  float seed = ic.w;
+  // 고리를 따라 흐르는 밝은 덩어리 + 발자국 쪽 밝음, 표면 아래로는 사라짐
+  float flow = 0.72 + 0.28 * sin(s * 0.55 + seed * 40.0 - time * (0.8 + 1.6 * fract(seed * 7.3))) * sin(s * 0.21 + seed * 13.0 + time * 0.3);
+  float foot = 1.0 + 0.6 * exp(-y * 0.7);
+  float ground = smoothstep(-0.1, 0.7, y);
+  float fade = ic.y < 0.0 ? smoothstep(1.0, 0.55, u) : 1.0;   // 영역 밖으로 나가는 열린 선은 끝으로 갈수록 흐리게
+  vCol = loopCol(ic.z) * abs(ic.y) * flow * foot * ground * dim * fade;
+  vS = position.y;
+}`;
+BABYLON.Effect.ShadersStore.loopFragmentShader = `
+precision highp float;
+varying float vS;
+varying vec3 vCol;
+void main() {
+  float x = vS * 3.0;
+  float core = sqrt(max(0.0, 1.0 - x * x));
+  float halo = exp(-vS * vS * 6.0) * 0.18;
+  gl_FragColor = vec4(vCol * (core + halo), 1.0);
 }`;
 BABYLON.Effect.ShadersStore.skyVertexShader = `
 precision highp float;
@@ -536,16 +658,16 @@ void main() {
   float s = h(c);
   float star = s > 0.992 ? exp(-dot(f, f) * 40.0) * (s - 0.992) * 120.0 : 0.0;
   float horizon = exp(-max(d.y, 0.0) * 9.0);
-  vec3 col = vec3(star) * 0.6 + vec3(0.5, 0.1, 0.02) * pow(horizon, 3.0) * 0.12 + vec3(0.55, 0.65, 1.0) * flare * pow(horizon, 2.0) * 0.12;
+  vec3 col = vec3(star) * 0.6 + vec3(0.55, 0.16, 0.04) * pow(horizon, 10.0) * 0.08 + vec3(0.5, 0.35, 0.25) * pow(horizon, 12.0) * 0.12 + vec3(0.55, 0.65, 1.0) * flare * pow(horizon, 2.0) * 0.12;
   gl_FragColor = vec4(col, 1.0);
 }`;
 
 /* ═════════════ 장면 만들기 ═════════════ */
-let scene, cam, pipe, plasmaMat, plasmaMesh, lineMesh, lineVB, LINEBUF, sunMat, skyMat;
+let scene, cam, pipe, plasmaMat, plasmaMesh, lineMesh, lineVB, LINEBUF, sunMat, skyMat, atmMat;
 let NPART = 0, partBuf = null, gridBuf = null, segBuf = null, gridUbo = null, simUbo = null, csB = null, csP = null;
 let gdim = null, NC = 0;
 let cpu = null;   // WebGL 대체 경로 상태
-const MAX_LINE_PTS = 60000;
+const MAX_LSEG = 70000;
 
 function gridDims(spacing) {
   const nx = Math.floor((GRID.max[0] - GRID.min[0]) / spacing) + 1, ny = Math.floor((GRID.max[1] - GRID.min[1]) / spacing) + 1, nz = Math.floor((GRID.max[2] - GRID.min[2]) / spacing) + 1;
@@ -586,16 +708,27 @@ async function buildScene() {
   const sun = BABYLON.MeshBuilder.CreateSphere("sun", { diameter: 2 * R, segments: 256 }, scene);
   sun.position.y = -R;
   sunMat = new BABYLON.ShaderMaterial("sunM", scene, { vertex: "sun", fragment: "sun" }, {
-    attributes: ["position", "normal"], uniforms: ["world", "worldViewProjection", "camPos", "spotP", "spotN", "time", "flare", "ribbon", "ropeL"] });
+    attributes: ["position", "normal"], uniforms: ["world", "worldViewProjection", "camPos", "spotP", "spotN", "time", "flare", "ribbon", "ropeL", "pxs"] });
   sun.material = sunMat;
+  // 채층·코로나 껍질 (지평선의 붉은 테)
+  const atm = BABYLON.MeshBuilder.CreateSphere("atm", { diameter: 2 * (R + 3), segments: 128 }, scene);
+  atm.position.y = -R;
+  atmMat = new BABYLON.ShaderMaterial("atmM", scene, { vertex: "atm", fragment: "atm" }, {
+    attributes: ["position", "normal"], uniforms: ["world", "worldViewProjection", "camPos", "flare"], needAlphaBlending: true });
+  atmMat.alphaMode = BABYLON.Engine.ALPHA_ONEONE; atmMat.disableDepthWrite = true;
+  atm.material = atmMat;
 
-  // 자기력선 빛줄기 (CPU 에서 추적한 점들)
-  LINEBUF = new Float32Array(MAX_LINE_PTS * 8);
+  // 코로나 고리 (CPU 에서 추적한 자기력선 → 가닥마다 선분 인스턴스)
+  LINEBUF = new Float32Array(MAX_LSEG * 12);
   lineMesh = makeQuad("lines");
-  lineVB = new BABYLON.Buffer(engine, LINEBUF, true, 8, false, true);
-  lineMesh.setVerticesBuffer(lineVB.createVertexBuffer("pdata", 0, 4));
-  lineMesh.setVerticesBuffer(lineVB.createVertexBuffer("pdata2", 4, 4));
-  lineMesh.material = plasmaMaterial("lineM");
+  lineVB = new BABYLON.Buffer(engine, LINEBUF, true, 12, false, true);
+  lineMesh.setVerticesBuffer(lineVB.createVertexBuffer("ia", 0, 4));
+  lineMesh.setVerticesBuffer(lineVB.createVertexBuffer("ib", 4, 4));
+  lineMesh.setVerticesBuffer(lineVB.createVertexBuffer("ic", 8, 4));
+  const lm = new BABYLON.ShaderMaterial("loopM", scene, { vertex: "loop", fragment: "loop" }, {
+    attributes: ["position", "ia", "ib", "ic"], uniforms: ["view", "projection", "time"], needAlphaBlending: true });
+  lm.alphaMode = BABYLON.Engine.ALPHA_ONEONE; lm.disableDepthWrite = true; lm.backFaceCulling = false;
+  lineMesh.material = lm;
   lineMesh.forcedInstanceCount = 0;
 
   plasmaMesh = makeQuad("plasma");
@@ -692,7 +825,7 @@ function cpuSpawn(o, st) {
   let x, y, z, vpar = 0, kind = 0, temp = 0.3, life = 4;
   const ball = (s) => { let a, b, c; do { a = cr() * 2 - 1; b = cr() * 2 - 1; c = cr() * 2 - 1; } while (a * a + b * b + c * c > 1); return [a * s, b * s, c * s]; };
   if (r < st.flare * 0.3) {
-    const b = ball(1); x = b[0] * 5; y = st.xH + b[1] * 1.4; z = b[2] * 1.6;
+    const b = ball(1); x = b[0] * 4.5; y = st.xH + b[1] * 2.6; z = b[2] * 0.7;
     vpar = (cr() < 0.5 ? -1 : 1) * (14 + 28 * cr()); temp = 0.8 + 0.6 * cr(); life = 2.5 + 4 * cr();
   } else if (r < st.flare * 0.3 + st.eject * 0.15) {
     const s = 0.35 + 2.45 * cr(), a = ropeAxis(s, st.H), b = ball(ROPE_A * 2.2);
@@ -767,33 +900,98 @@ function stepSim(st, dt) {
   } else cpuStep(st, dt, st.t);
 }
 
+/* ─── 자기력선 → 코로나 고리 다발 ───
+   추적한 자기력선 하나를 가는 가닥 여러 개로 나눠(높이 올라갈수록 조금 벌어짐) 빛나는 관으로 그린다.
+   자속 밧줄은 추적하지 않고 축을 따라 실제 꼬임(바퀴 수)만큼 감긴 가닥 다발로 그린다. */
+const LSTRIDE = 12;
+let lc = 0;
+const PB = new Float32Array(1200 * 3);
+const hashf = x => { const s = Math.sin(x * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+function emitPoly(P, n, rad, inten, temp, seed) {
+  let total = 0;
+  for (let j = 1; j < n; j++) total += Math.hypot(P[j * 3] - P[j * 3 - 3], P[j * 3 + 1] - P[j * 3 - 2], P[j * 3 + 2] - P[j * 3 - 1]);
+  let s = 0;
+  for (let j = 0; j < n - 1 && lc < MAX_LSEG; j++) {
+    const a = j * 3, b = a + 3;
+    const len = Math.hypot(P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]);
+    if (P[a + 1] < -0.3 && P[b + 1] < -0.3) { s += len; continue; }
+    const q = lc * LSTRIDE;
+    LINEBUF[q] = P[a]; LINEBUF[q + 1] = P[a + 1]; LINEBUF[q + 2] = P[a + 2]; LINEBUF[q + 3] = s;
+    LINEBUF[q + 4] = P[b]; LINEBUF[q + 5] = P[b + 1]; LINEBUF[q + 6] = P[b + 2]; LINEBUF[q + 7] = total;
+    LINEBUF[q + 8] = rad; LINEBUF[q + 9] = inten; LINEBUF[q + 10] = temp; LINEBUF[q + 11] = seed;
+    s += len; lc++;
+  }
+}
+// 추적한 선(4개씩: x y z |B|)을 가닥 nStr 개로
+function emitBundle(pts, np, nStr, spread, rad, inten, temp, seed0, open) {
+  if (np < 3) return;
+  if (open) inten = -inten * 0.7;
+  // 평행 이동 틀 (N, Bn)
+  let nx = 0, ny = 1, nz = 0;
+  const FR = emitBundle.fr || (emitBundle.fr = new Float32Array(1200 * 6));
+  const len = [0]; let L = 0;
+  for (let j = 0; j < np; j++) {
+    const j0 = Math.max(0, j - 1), j1 = Math.min(np - 1, j + 1);
+    let tx = pts[j1 * 4] - pts[j0 * 4], ty = pts[j1 * 4 + 1] - pts[j0 * 4 + 1], tz = pts[j1 * 4 + 2] - pts[j0 * 4 + 2];
+    const tl = Math.hypot(tx, ty, tz) || 1; tx /= tl; ty /= tl; tz /= tl;
+    if (j === 0) { nx = ty; ny = -tx; nz = 0; if (Math.hypot(nx, ny) < 0.1) { nx = 0; ny = 0; nz = 1; } }
+    const d = nx * tx + ny * ty + nz * tz; nx -= d * tx; ny -= d * ty; nz -= d * tz;
+    const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl;
+    FR[j * 6] = nx; FR[j * 6 + 1] = ny; FR[j * 6 + 2] = nz;
+    FR[j * 6 + 3] = ty * nz - tz * ny; FR[j * 6 + 4] = tz * nx - tx * nz; FR[j * 6 + 5] = tx * ny - ty * nx;
+    if (j > 0) { L += Math.hypot(pts[j * 4] - pts[j * 4 - 4], pts[j * 4 + 1] - pts[j * 4 - 3], pts[j * 4 + 2] - pts[j * 4 - 2]); len.push(L); }
+  }
+  for (let k = 0; k < nStr; k++) {
+    const sd = seed0 * 17.3 + k * 1.618, ph0 = TAU * hashf(sd), rr = k === 0 ? 0.15 : 0.55 + 0.45 * hashf(sd + 3.1);
+    const swirl = (hashf(sd + 5.7) - 0.5) * 1.2;
+    for (let j = 0; j < np; j++) {
+      const u = len[j] / (L || 1), widen = 0.35 + 0.65 * Math.sin(Math.PI * u);
+      const ph = ph0 + swirl * u * TAU, r = spread * rr * widen;
+      const c = Math.cos(ph) * r, s = Math.sin(ph) * r;
+      PB[j * 3] = pts[j * 4] + c * FR[j * 6] + s * FR[j * 6 + 3];
+      PB[j * 3 + 1] = pts[j * 4 + 1] + c * FR[j * 6 + 1] + s * FR[j * 6 + 4];
+      PB[j * 3 + 2] = pts[j * 4 + 2] + c * FR[j * 6 + 2] + s * FR[j * 6 + 5];
+    }
+    emitPoly(PB, np, rad * (0.75 + 0.5 * hashf(sd + 8.8)), inten * (0.45 + 1.1 * hashf(sd + 1.9)), temp + (hashf(sd + 4.4) - 0.5) * 0.12, hashf(sd + 9.9));
+  }
+}
+// 자속 밧줄: 축 둘레를 st.twist 바퀴 감는 가닥들
+function emitRope(st) {
+  if (!st.ropeOn) return;
+  const S0 = -0.12, S1 = Math.PI + 0.12, NS = 30, NP = 110, after = Math.max(0, st.t - T_BLOW);
+  const crit = Math.min(1, st.twist / 1.25);
+  const inten = (0.35 + 0.9 * crit * crit) * (after > 0 ? Math.exp(-(st.H - 9) / 30) : 1) * (st.regrow > 0 ? st.regrow : 1);
+  for (let i = 0; i < NS; i++) {
+    const r = ROPE_A * 1.1 * Math.sqrt((i + 0.5) / NS), ph0 = i * 2.39996;
+    for (let j = 0; j < NP; j++) {
+      const u = j / (NP - 1), s = S0 + (S1 - S0) * u, a = ropeAxis(s, st.H);
+      let tx = ROPE_L * Math.sin(s), ty = st.H * Math.cos(s); const tl = Math.hypot(tx, ty); tx /= tl; ty /= tl;
+      const ph = ph0 + TAU * st.twist * u, c = Math.cos(ph) * r, sn = Math.sin(ph) * r;
+      PB[j * 3] = a[0] - ty * c; PB[j * 3 + 1] = a[1] + tx * c; PB[j * 3 + 2] = sn;
+    }
+    emitPoly(PB, NP, 0.07, inten * (0.5 + hashf(i * 3.3)), 0.68 + 0.2 * crit + after * 0.02, hashf(i * 7.7));
+  }
+}
+
 function refreshLines(st, all) {
   if (!st.spotP) { buildSources(st); findSpots(st); }
-  const n = all ? LINE_SEEDS.length : 6;
+  const n = all ? LINE_SEEDS.length : 8;
   for (let k = 0; k < n; k++) { traceLine(lineCursor, st); lineCursor = (lineCursor + 1) % LINE_SEEDS.length; }
-  // 점으로 펼쳐 빛줄기로
-  let c = 0;
-  if (showLines) for (const L of LINES) {
-    const pts = L.pts, np = pts.length / 4;
-    if (np < 2) continue;
-    const hot = L.kind === "pf" ? Math.min(1, st.flare * 1.6) : L.kind === "rope" ? 0.15 + st.flare * 0.4 : 0;
-    const bright = L.kind === "rope" ? 0.75 : L.kind === "pf" ? 0.4 + st.Ipf * 0.5 : 0.45;
-    let acc = 0;
-    for (let j = 0; j < np - 1 && c < MAX_LINE_PTS; j++) {
-      const o = j * 4;
-      const ax = pts[o], ay = pts[o + 1], az = pts[o + 2], bx = pts[o + 4], by = pts[o + 5], bz = pts[o + 6];
-      const len = Math.hypot(bx - ax, by - ay, bz - az), sub = Math.max(1, Math.round(len / 0.22));
-      for (let s = 0; s < sub && c < MAX_LINE_PTS; s++) {
-        const f = s / sub, q = c * 8;
-        LINEBUF[q] = ax + (bx - ax) * f; LINEBUF[q + 1] = ay + (by - ay) * f; LINEBUF[q + 2] = az + (bz - az) * f; LINEBUF[q + 3] = 1;
-        LINEBUF[q + 4] = hot; LINEBUF[q + 5] = 3; LINEBUF[q + 6] = acc; LINEBUF[q + 7] = bright * Math.min(1.6, 0.5 + 0.12 * Math.sqrt(pts[o + 3]));
-        acc += len / sub; c++;
-      }
-    }
+  lc = 0;
+  if (showLines) {
+    const hotPF = Math.min(1, st.flare * 1.3);
+    LINES.forEach((L, i) => {
+      const np = L.pts.length / 4;
+      if (np < 3 || !L.done) return;   // 밧줄에 감겨 끝나지 않은 선(코일)은 그리지 않는다
+      if (L.kind === "spot") emitBundle(L.pts, np, 3, 0.32, 0.1, 0.75 + st.flare * 0.8, 0.42 + st.flare * 0.3, i * 0.31, L.open);
+      else if (L.kind === "arc") emitBundle(L.pts, np, 2, 0.7, 0.16, 0.32, 0.28, i * 0.37, L.open);
+      else if (L.kind === "pf") emitBundle(L.pts, np, 3, 0.3, 0.11, 0.5 + 1.4 * st.Ipf, 0.35 + 0.65 * hotPF, i * 0.29, L.open);
+    });
+    emitRope(st);
   }
   lineVB.update(LINEBUF);
-  lineMesh.forcedInstanceCount = c;
-  lineMesh.isVisible = c > 0;
+  lineMesh.forcedInstanceCount = lc;
+  lineMesh.isVisible = lc > 0;
 }
 
 /* ═════════════ 상태 표시 ═════════════ */
@@ -902,6 +1100,8 @@ addEventListener("keydown", e => {
     sunMat.setVector3("spotN", new BABYLON.Vector3(st.spotN[0], 0, st.spotN[2]));
     sunMat.setFloat("time", simT); sunMat.setFloat("flare", st.flare);
     sunMat.setFloat("ribbon", 1.2 + Math.max(0, a) * 0.45); sunMat.setFloat("ropeL", ROPE_L);
+    sunMat.setFloat("pxs", 2 * Math.tan(cam.fov / 2) / engine.getRenderHeight());
+    atmMat.setVector3("camPos", cam.position); atmMat.setFloat("flare", st.flare + fl);
     skyMat.setFloat("flare", st.flare + fl);
     hud(st);
   });
